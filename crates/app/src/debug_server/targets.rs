@@ -9,7 +9,7 @@
 use std::sync::Mutex;
 
 use gpui_kit::{
-    App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, HitboxBehavior, HitboxId,
+    App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, Hitbox, HitboxBehavior,
     InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, Window,
 };
 use jade_debug_protocol::{Point, Rect, Target, UNNAMED_FOCUS};
@@ -24,7 +24,7 @@ struct Entry {
     visible: Bounds<Pixels>,
     /// Tells what a pointer reaches, which bounds alone cannot: a dialog or a
     /// menu may lie on top.
-    hitbox: Option<HitboxId>,
+    hitbox: Option<Hitbox>,
 }
 
 static REGISTRY: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
@@ -66,18 +66,26 @@ pub(super) fn focused_name(window: &Window, cx: &App) -> Option<String> {
 
 /// The innermost named element the pointer reaches, valid right after a mouse
 /// event was dispatched. Children are recorded after their parents.
+///
+/// Not `is_hovered`: that is false for everything after a key until the pointer
+/// moves or presses, so a release in a drag with a key in it would reach nothing.
 pub(super) fn hovered(window: &Window) -> Option<String> {
+    let at = window.mouse_position();
     let registry = REGISTRY.lock().ok()?;
     registry
         .iter()
         .rev()
-        .find(|e| e.hitbox.is_some_and(|hitbox| hitbox.is_hovered(window)))
+        .find(|e| {
+            e.hitbox
+                .as_ref()
+                .is_some_and(|hitbox| hitbox.is_hovered_at(at, window))
+        })
         .map(|e| e.name.to_string())
 }
 
 fn record(name: &SharedString, bounds: Bounds<Pixels>, window: &mut Window) {
     // `Normal` blocks nothing, so input behaves as without it.
-    let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal).id;
+    let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
     let visible = bounds.intersect(&window.content_mask().bounds);
     let Ok(mut registry) = REGISTRY.lock() else {
         return;

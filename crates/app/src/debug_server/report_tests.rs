@@ -496,3 +496,15 @@ fn a_scroll_that_cannot_move_the_note_says_which_end_it_is_at(cx: &mut TestAppCo
         assert_eq!(report.unchanged.as_deref(), Some(end));
     }
 }
+
+/// A drag with a key in it: GPUI counts nothing as hovered after a key until
+/// the pointer moves or presses again, which a release does not.
+#[gpui_kit::test]
+fn a_release_after_a_key_still_names_what_it_reached(cx: &mut TestAppContext) {
+    let mut app = open(cx, "some text");
+    let at = app.in_editor(cx, 40., 10.);
+    app.input(cx, press(at.clone(), Button::Left));
+    app.input(cx, key("right"));
+    let report = app.input(cx, release(at));
+    assert_eq!(report.receiver.as_deref(), Some("editor"));
+}
