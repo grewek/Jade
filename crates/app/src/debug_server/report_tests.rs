@@ -91,6 +91,12 @@ impl App {
         })
     }
 
+    fn caret(&self, cx: &mut TestAppContext) -> usize {
+        self.app.read_with(cx, |app, cx| {
+            app.editor().unwrap().read(cx).buffer().cursor()
+        })
+    }
+
     /// The window point `(x, y)` from the editor's top left.
     fn in_editor(&mut self, cx: &mut TestAppContext, x: f32, y: f32) -> Location {
         let Answer::Targets { targets } = self.run(cx, Command::ListTargets) else {
@@ -507,4 +513,30 @@ fn a_release_after_a_key_still_names_what_it_reached(cx: &mut TestAppContext) {
     app.input(cx, key("right"));
     let report = app.input(cx, release(at));
     assert_eq!(report.receiver.as_deref(), Some("editor"));
+}
+
+/// The fuzzer's steps reach a crash fixed in #181 that no seed found: a key
+/// between a grip's press and release removes the dragged row.
+#[gpui_kit::test]
+fn a_key_during_a_grip_drag_may_remove_the_dragged_row(cx: &mut TestAppContext) {
+    let before = "text\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n";
+    let mut app = open(cx, before);
+    app.focus_editor(cx);
+    // A second body row, which one undo removes again.
+    let two_rows = format!("{before}| 3 | 4 |");
+    let text = two_rows.clone();
+    assert_eq!(app.run(cx, Command::SetClipboard { text }), Answer::Ok);
+    app.input(cx, chord("a", true, false));
+    app.input(cx, chord("v", true, false));
+    assert_eq!(app.text(cx), two_rows);
+    let grip = app.in_editor(cx, ROW_GRIP.0, ROW_GRIP.1);
+    app.input(cx, free_move(grip.clone()));
+    let caret = app.caret(cx);
+    app.input(cx, press(grip.clone(), Button::Left));
+    // A press that missed the grip would place the caret in the row.
+    assert_eq!(app.caret(cx), caret);
+    app.input(cx, chord("z", true, false));
+    assert_eq!(app.text(cx), before);
+    app.input(cx, release(grip));
+    assert_eq!(app.text(cx), before);
 }

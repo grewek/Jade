@@ -1,7 +1,7 @@
 //! What the fuzzer does: the actions, and their random but repeatable choice.
-//! An action depends only on the random numbers, never on what the app
-//! answered, so any part of a sequence can be replayed. Places are therefore
-//! given in thousandths of the editor pane, not in pixels.
+//! An action depends only on the random numbers and the steps chosen before,
+//! never on what the app answered, so any part of a sequence can be replayed.
+//! Places are therefore given relative to the editor pane.
 
 use std::fmt;
 
@@ -9,11 +9,29 @@ use jade_debug_protocol::Modifiers;
 
 use super::rng::Rng;
 
-/// A place in the editor pane, in thousandths of its width and height.
+/// A place in the editor pane; `y` is in thousandths of its height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Spot {
-    pub x: u32,
+    pub x: Across,
     pub y: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Across {
+    /// Thousandths of the pane's width.
+    Share(u32),
+    /// Logical pixels from the pane's left edge, where the text starts and a
+    /// table has its row grips: too narrow for a place anywhere to hit.
+    Edge(u32),
+}
+
+impl fmt::Display for Spot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.x {
+            Across::Share(x) => write!(f, "{x}‰,{}‰", self.y),
+            Across::Edge(x) => write!(f, "edge+{x}px,{}‰", self.y),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,10 +45,13 @@ pub(super) enum Step {
         count: u8,
         modifiers: Modifiers,
     },
-    Drag {
-        from: Spot,
-        to: Spot,
-    },
+    /// The left button goes down and stays down. A drag is this, any number
+    /// of moves and `Release`, with other steps in between.
+    Press(Spot),
+    /// The pointer moves, with the button held if it is down.
+    Move(Spot),
+    /// The button comes up where the pointer last was.
+    Release,
     /// Wheel scroll in pixels; negative scrolls down.
     Scroll(i32),
     /// A new window size.
@@ -48,7 +69,7 @@ impl fmt::Display for Step {
                 count,
                 modifiers,
             } => {
-                write!(f, "click {}‰,{}‰ x{count}", at.x, at.y)?;
+                write!(f, "click {at} x{count}")?;
                 if modifiers.ctrl {
                     f.write_str(" ctrl")?;
                 }
@@ -57,9 +78,9 @@ impl fmt::Display for Step {
                 }
                 Ok(())
             }
-            Step::Drag { from, to } => {
-                write!(f, "drag {}‰,{}‰ to {}‰,{}‰", from.x, from.y, to.x, to.y)
-            }
+            Step::Press(at) => write!(f, "press {at}"),
+            Step::Move(to) => write!(f, "move {to}"),
+            Step::Release => f.write_str("release"),
             Step::Scroll(dy) => write!(f, "scroll {dy}"),
             Step::Resize(w, h) => write!(f, "resize {w}x{h}"),
         }
@@ -198,9 +219,14 @@ const MAX_TYPED_PIECES: u32 = 4;
 const MAX_PASTED_PIECES: u32 = 12;
 const MAX_NOTE_BLOCKS: u32 = 14;
 const MAX_SCROLL: u32 = 900;
-/// The two sidebars take about 460 px and do not give way: in a window much
-/// narrower than this the editor has no width left to test.
-const MIN_WINDOW_WIDTH: u32 = 800;
+/// The sidebars do not give way, so below about 570 px the editor has no width
+/// at all (#142): the narrowest windows go a little under that.
+const MIN_WINDOW_WIDTH: u32 = 500;
+/// Narrower than this a window is one of the narrow ones.
+const NARROW_BELOW: u32 = 800;
+const MAX_WINDOW_WIDTH: u32 = 1400;
+/// How far right of the edge a place on it may be: within a row grip.
+const MAX_EDGE: u32 = 4;
 
 fn text(rng: &mut Rng, pieces: u32) -> String {
     let count = rng.between(1, pieces);
@@ -210,9 +236,18 @@ fn text(rng: &mut Rng, pieces: u32) -> String {
 fn spot(rng: &mut Rng) -> Spot {
     // Inside the edges, so a place never rounds out of the pane.
     Spot {
-        x: rng.between(5, 995),
+        x: Across::Share(rng.between(5, 995)),
         y: rng.between(5, 995),
     }
+}
+
+/// A place to press or to move to, often on the text's edge.
+fn drag_spot(rng: &mut Rng) -> Spot {
+    let mut spot = spot(rng);
+    if rng.chance(25) {
+        spot.x = Across::Edge(rng.between(0, MAX_EDGE));
+    }
+    spot
 }
 
 /// The note a run starts with.
@@ -222,14 +257,36 @@ pub(super) fn note(rng: &mut Rng) -> String {
     blocks.join("\n\n")
 }
 
-pub(super) fn step(rng: &mut Rng) -> Step {
+/// The next step. `held` is whether the button is down after the steps chosen
+/// so far; start with `false`.
+pub(super) fn step(rng: &mut Rng, held: &mut bool) -> Step {
+    // While dragging, moves and the release come soon, or few drags would end.
+    let step = match *held {
+        true => match rng.below(100) {
+            0..30 => Step::Move(drag_spot(rng)),
+            30..42 => Step::Release,
+            _ => other_step(rng, true),
+        },
+        false => other_step(rng, false),
+    };
+    match step {
+        Step::Press(_) => *held = true,
+        Step::Release => *held = false,
+        _ => {}
+    }
+    step
+}
+
+fn other_step(rng: &mut Rng, held: bool) -> Step {
     match rng.below(100) {
         0..30 => Step::Type(text(rng, MAX_TYPED_PIECES)),
         30..35 => Step::Paste(text(rng, MAX_PASTED_PIECES)),
         35..50 => Step::Key(rng.pick(MOVES)),
         50..62 => Step::Key(rng.pick(EDITS)),
         62..72 => Step::Key(rng.pick(COMMANDS)),
-        72..86 => Step::Click {
+        // A button that is down cannot be pressed or clicked.
+        72..90 if held => Step::Move(drag_spot(rng)),
+        72..82 => Step::Click {
             at: spot(rng),
             count: *rng.pick(&[1, 1, 1, 1, 2, 3]),
             modifiers: Modifiers {
@@ -238,15 +295,19 @@ pub(super) fn step(rng: &mut Rng) -> Step {
                 ..Default::default()
             },
         },
-        86..90 => Step::Drag {
-            from: spot(rng),
-            to: spot(rng),
-        },
+        82..87 => Step::Press(drag_spot(rng)),
+        87..90 => Step::Move(drag_spot(rng)),
         90..97 => {
             let by = rng.between(1, MAX_SCROLL) as i32;
             Step::Scroll(if rng.chance(60) { -by } else { by })
         }
-        _ => Step::Resize(rng.between(MIN_WINDOW_WIDTH, 1400), rng.between(300, 900)),
+        _ => {
+            let width = match rng.chance(25) {
+                true => rng.between(MIN_WINDOW_WIDTH, NARROW_BELOW - 1),
+                false => rng.between(NARROW_BELOW, MAX_WINDOW_WIDTH),
+            };
+            Step::Resize(width, rng.between(300, 900))
+        }
     }
 }
 
@@ -257,7 +318,8 @@ mod tests {
     fn run(seed: u64) -> (String, Vec<Step>) {
         let mut rng = Rng::new(seed);
         let note = note(&mut rng);
-        (note, (0..2000).map(|_| step(&mut rng)).collect())
+        let mut held = false;
+        (note, (0..2000).map(|_| step(&mut rng, &mut held)).collect())
     }
 
     #[test]
@@ -274,11 +336,60 @@ mod tests {
             kinds.insert(std::mem::discriminant(step));
             match step {
                 Step::Type(text) | Step::Paste(text) => assert!(!text.is_empty()),
-                Step::Click { at, .. } => assert!(at.x < 1000 && at.y < 1000),
+                Step::Click { at, .. } | Step::Press(at) | Step::Move(at) => {
+                    let across = match at.x {
+                        Across::Share(x) => x < 1000,
+                        Across::Edge(x) => x <= MAX_EDGE,
+                    };
+                    assert!(across && at.y < 1000);
+                }
                 Step::Scroll(dy) => assert!(*dy != 0 && dy.unsigned_abs() <= MAX_SCROLL),
-                Step::Key(_) | Step::Drag { .. } | Step::Resize(..) => {}
+                Step::Resize(width, _) => {
+                    assert!((MIN_WINDOW_WIDTH..=MAX_WINDOW_WIDTH).contains(width));
+                }
+                Step::Key(_) | Step::Release => {}
             }
         }
-        assert_eq!(kinds.len(), 7);
+        assert_eq!(kinds.len(), 9);
+    }
+
+    #[test]
+    fn drags_hold_other_steps_and_the_button_is_never_pressed_twice() {
+        let (_, steps) = run(1);
+        let (mut held, mut moved, mut edited) = (false, false, false);
+        for step in &steps {
+            match step {
+                Step::Press(_) => {
+                    assert!(!held);
+                    held = true;
+                }
+                Step::Release => {
+                    assert!(held, "only a button that is down comes up");
+                    held = false;
+                }
+                Step::Click { .. } => assert!(!held),
+                Step::Move(_) => moved |= held,
+                Step::Key("ctrl-z") => edited |= held,
+                _ => {}
+            }
+        }
+        assert!(moved && edited, "other steps happen during a drag");
+    }
+
+    #[test]
+    fn there_are_places_on_the_edge_and_windows_without_room_for_the_editor() {
+        let (_, steps) = run(1);
+        assert!(steps.iter().any(|s| matches!(
+            s,
+            Step::Press(Spot {
+                x: Across::Edge(_),
+                ..
+            })
+        )));
+        assert!(
+            steps
+                .iter()
+                .any(|s| matches!(s, Step::Resize(w, _) if *w < 570))
+        );
     }
 }

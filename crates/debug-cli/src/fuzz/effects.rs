@@ -41,7 +41,15 @@ pub(super) fn fault(step: &Step, report: &InputReport) -> Option<String> {
         Step::Type(_) => "type".to_owned(),
         Step::Paste(_) => "paste".to_owned(),
         Step::Key(chord) => format!("key {chord}"),
-        Step::Click { .. } | Step::Drag { .. } => return pointer_fault(report),
+        Step::Click { .. } | Step::Press(_) => return pointer_fault(report),
+        // What a move or release does depends on what the press before it hit,
+        // and an edit ends a drag: they only have to arrive somewhere.
+        Step::Move(_) | Step::Release => {
+            return report
+                .receiver
+                .is_none()
+                .then(|| "a move or release reached no named element".into());
+        }
         Step::Scroll(_) => {
             let stuck = on_editor(report) && !used && report.unchanged.is_none();
             return match &report.receiver {
@@ -86,6 +94,7 @@ pub(super) fn excuse<'a>(step: &Step, report: &'a InputReport) -> Option<&'a str
 
 #[cfg(test)]
 mod tests {
+    use super::super::actions::{Across, Spot};
     use super::*;
     use jade_debug_protocol::TextRevision;
 
@@ -140,15 +149,22 @@ mod tests {
 
     #[test]
     fn a_press_has_to_reach_something_and_the_editor_has_to_take_it() {
-        let click = Step::Drag {
-            from: super::super::actions::Spot { x: 1, y: 1 },
-            to: super::super::actions::Spot { x: 2, y: 2 },
-        };
+        let click = Step::Press(Spot {
+            x: Across::Share(1),
+            y: 1,
+        });
         let on = |receiver, consumed| report(consumed, (3, 3), receiver, None);
         assert!(fault(&click, &on(None, Consumed::Unknown)).is_some());
         assert!(fault(&click, &on(Some("editor"), Consumed::No)).is_some());
         assert_eq!(fault(&click, &on(Some("editor"), Consumed::Yes)), None);
         assert_eq!(fault(&click, &on(Some("editor-pane"), Consumed::No)), None);
+    }
+
+    #[test]
+    fn a_move_or_release_only_has_to_arrive() {
+        let on = |receiver| report(Consumed::Unknown, (3, 3), receiver, None);
+        assert!(fault(&Step::Release, &on(None)).is_some());
+        assert_eq!(fault(&Step::Release, &on(Some("editor"))), None);
     }
 
     #[test]

@@ -64,6 +64,8 @@ const MAX_FINDINGS: usize = 100;
 pub(super) struct Findings {
     pub list: Vec<Finding>,
     pub dropped: u32,
+    /// The app is a debug build, whose frame times say nothing (`CLAUDE.md`).
+    pub debug_build: bool,
     /// How often each reason excused a step. Shown, so that a reason given
     /// too freely stands out.
     pub excuses: BTreeMap<String, u32>,
@@ -116,6 +118,11 @@ impl Findings {
         }
     }
 
+    /// A frame over its budget, which is a finding in a release build only.
+    pub(super) fn judges_frames(&self) -> bool {
+        !self.debug_build
+    }
+
     /// Whether the run counts as failed. `crashes_only` is how CI judges:
     /// everything else is reported only.
     pub(super) fn fails(&self, crashes_only: bool) -> bool {
@@ -125,7 +132,11 @@ impl Findings {
     }
 
     pub(super) fn report(&self) -> String {
-        let mut out = format!("{} different findings", self.list.len());
+        let build = match self.debug_build {
+            true => "debug build: frame times were not judged",
+            false => "release build: slow frames are findings",
+        };
+        let mut out = format!("{build}\n{} different findings", self.list.len());
         if self.dropped > 0 {
             let _ = write!(out, " ({} more were not kept)", self.dropped);
         }
@@ -184,6 +195,14 @@ mod tests {
             report.contains("--seed 2 --runs 1 --steps 1\n    key up"),
             "{report}"
         );
+    }
+
+    #[test]
+    fn the_report_says_whether_frame_times_count() {
+        let mut found = Findings::default();
+        assert!(found.judges_frames() && found.report().starts_with("release build"));
+        found.debug_build = true;
+        assert!(!found.judges_frames() && found.report().starts_with("debug build"));
     }
 
     #[test]
