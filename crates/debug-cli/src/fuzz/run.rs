@@ -42,6 +42,23 @@ impl From<Gone> for Stop {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Held {
+    /// Where the pointer was last.
+    at: Point,
+    /// The window was resized since the press.
+    resized: bool,
+}
+
+impl Held {
+    /// Whether a release that reached nothing is explained: a resize during
+    /// the drag, and no editor pane where the pointer is. Off the pane for any
+    /// other cause stays a finding.
+    fn explains_a_miss(self, on_the_pane: bool) -> bool {
+        self.resized && !on_the_pane
+    }
+}
+
 struct Run<'a> {
     app: App,
     seed: u64,
@@ -50,8 +67,8 @@ struct Run<'a> {
     /// after it, one line each.
     trail: VecDeque<String>,
     trace: bool,
-    /// Where the pointer was last, while the left button is down in the app.
-    held: Option<Point>,
+    /// The drag under way, while the left button is down in the app.
+    held: Option<Held>,
     last_frame: u64,
     /// The next frame is the first after opening or resizing.
     first_frame_next: bool,
@@ -207,18 +224,20 @@ impl Run<'_> {
     /// Lets the button go, should a drag be under way. The reply is not
     /// returned for judging where it need not have reached anything.
     fn release(&mut self) -> Result<Option<InputReport>, Stop> {
-        let Some(at) = self.held.take() else {
+        let Some(held) = self.held.take() else {
             // Its press was not sent, or the fuzzer has let go already.
             self.note_down("not sent: the button is up");
             return Ok(None);
         };
-        let on_the_pane = self.pane()?.is_some_and(|pane| contains(&pane, at));
+        let on_the_pane = self.pane()?.is_some_and(|pane| contains(&pane, held.at));
         let report = self.input(Command::MouseUp {
-            at: Location::Point(at),
+            at: Location::Point(held.at),
             button: Button::Left,
             modifiers: Modifiers::default(),
         })?;
-        if !on_the_pane && report.as_ref().is_some_and(|r| r.receiver.is_none()) {
+        if held.explains_a_miss(on_the_pane)
+            && report.as_ref().is_some_and(|r| r.receiver.is_none())
+        {
             self.note_down(OFF_THE_PANE);
             self.findings.excuse(OFF_THE_PANE);
             return Ok(None);
@@ -315,7 +334,7 @@ impl Run<'_> {
                 let Some(at) = self.place(*at)? else {
                     return Ok(None);
                 };
-                self.held = Some(at);
+                self.held = Some(Held { at, resized: false });
                 self.input(Command::MouseDown {
                     at: Location::Point(at),
                     button: Button::Left,
@@ -326,8 +345,8 @@ impl Run<'_> {
                 let Some(to) = self.place(*to)? else {
                     return Ok(None);
                 };
-                let pressed = self.held.as_mut().map(|last| {
-                    *last = to;
+                let pressed = self.held.as_mut().map(|held| {
+                    held.at = to;
                     Button::Left
                 });
                 self.input(Command::MouseMove {
@@ -362,6 +381,9 @@ impl Run<'_> {
 
     fn resize(&mut self, width: f32, height: f32) -> Result<(), Stop> {
         self.first_frame_next = true;
+        if let Some(held) = &mut self.held {
+            held.resized = true;
+        }
         self.send(Command::Resize { width, height })?;
         let (w, h) = self.window_size()?;
         if (w, h) != (width, height) {
@@ -548,6 +570,17 @@ mod tests {
         assert!(contains(&pane(300.), at) && !contains(&pane(0.), at));
         assert_eq!((at.x, at.y), (104., 150.));
         assert_eq!(point_in(&pane(2.), edge).x, 101.);
+    }
+
+    #[test]
+    fn only_a_resize_explains_a_release_that_reached_nothing_off_the_pane() {
+        let held = |resized| Held {
+            at: Point { x: 1., y: 1. },
+            resized,
+        };
+        assert!(held(true).explains_a_miss(false));
+        assert!(!held(false).explains_a_miss(false), "nothing moved it");
+        assert!(!held(true).explains_a_miss(true), "the pane is still there");
     }
 
     #[test]
