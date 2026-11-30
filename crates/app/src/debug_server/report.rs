@@ -2,7 +2,7 @@
 //! whether anything used it.
 
 use gpui_kit::{App, Pixels, Window};
-use jade_debug_protocol::{Command, Consumed, InputReport};
+use jade_debug_protocol::{Command, Consumed, InputReport, TextRevision};
 
 use super::input::Effect;
 use super::targets;
@@ -11,17 +11,20 @@ use crate::JadeApp;
 /// What a report compares across an input.
 pub(super) struct Seen {
     pub focus: Option<String>,
-    pub revision: Option<u64>,
+    pub revision: Option<TextRevision>,
     /// The editor's scroll position, clamped as the next paint will do it.
     scroll_y: Option<Pixels>,
 }
 
 pub(super) fn look(app: &JadeApp, window: &Window, cx: &App) -> Seen {
-    let editor = app.editor().map(|editor| editor.read(cx));
+    let editor = app.editor().map(|e| (e.entity_id().as_u64(), e.read(cx)));
     Seen {
         focus: targets::focused_name(window, cx),
-        revision: editor.map(|e| e.revision()),
-        scroll_y: editor.map(|e| {
+        revision: editor.map(|(id, e)| TextRevision {
+            editor: id,
+            edits: e.revision(),
+        }),
+        scroll_y: editor.map(|(_, e)| {
             let handle = e.scroll_handle();
             let lowest = -handle.max_offset().y;
             handle.offset().y.min(Pixels::ZERO).max(lowest)

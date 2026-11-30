@@ -2,18 +2,22 @@
 
 use gpui_kit::component::WindowExt;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AnyWindowHandle, AppContext, Entity, TestAppContext, WindowOptions};
+use gpui_kit::{AnyWindowHandle, AppContext, Entity, KeyBinding, TestAppContext, WindowOptions};
 use jade_debug_protocol::{
     Answer, Button, Command, Consumed, InputReport, Location, Modifiers, Point, UNNAMED_FOCUS,
 };
 
 use super::commands::execute;
 use crate::JadeApp;
+use crate::app::{DeleteNote, RenameNote};
 
 /// Where the third line's checkbox and the first region's divider grip are
 /// drawn, from the editor's top left.
 const CHECKBOX: (f32, f32) = (8., 60.);
 const DIVIDER_Y: f32 = 63.;
+/// The grip of a body row in the table test that a drag upwards moves.
+const ROW_GRIP: (f32, f32) = (2., 117.);
+const COLUMNS: &str = "before\n\n::: columns\n\nleft\n\n---\n\nright\n\n:::\n\nafter";
 
 struct App {
     window: AnyWindowHandle,
@@ -27,12 +31,17 @@ struct App {
 fn open(cx: &mut TestAppContext, text: &str) -> App {
     let vault = tempfile::tempdir().unwrap();
     std::fs::write(vault.path().join("Note.md"), text).unwrap();
+    std::fs::write(vault.path().join("Other.md"), "other").unwrap();
     // SAFETY: tests run single-threaded (`--test-threads=1`).
     unsafe { std::env::set_var("JADE_DEBUG_SOCKET", vault.path().join("unused.sock")) };
     let path = vault.path().to_path_buf();
     let (window, app) = cx.update(|cx| {
         gpui_kit::init(cx);
         cx.bind_keys(crate::text_editor::key_bindings());
+        cx.bind_keys([
+            KeyBinding::new("f2", RenameNote, Some("NoteList")),
+            KeyBinding::new("backspace", DeleteNote, Some("NoteList")),
+        ]);
         crate::theme::ThemeEngine::install(None, cx);
         gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
             cx.new(|cx| JadeApp::new(path, window, cx))
@@ -111,6 +120,38 @@ fn click(at: Location) -> Command {
     }
 }
 
+fn press(at: Location, button: Button) -> Command {
+    Command::MouseDown {
+        at,
+        button,
+        modifiers: Modifiers::default(),
+    }
+}
+
+fn held_move(at: Location) -> Command {
+    Command::MouseMove {
+        at,
+        pressed: Some(Button::Left),
+        modifiers: Modifiers::default(),
+    }
+}
+
+fn free_move(at: Location) -> Command {
+    Command::MouseMove {
+        at,
+        pressed: None,
+        modifiers: Modifiers::default(),
+    }
+}
+
+fn release(at: Location) -> Command {
+    Command::MouseUp {
+        at,
+        button: Button::Left,
+        modifiers: Modifiers::default(),
+    }
+}
+
 fn key(name: &str) -> Command {
     Command::Key {
         key: name.into(),
@@ -178,8 +219,7 @@ fn a_click_on_a_checkbox_changes_the_revision_and_not_the_focus(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn a_click_on_a_column_divider_is_consumed_without_focus_or_edit(cx: &mut TestAppContext) {
-    let text = "before\n\n::: columns\n\nleft\n\n---\n\nright\n\n:::\n\nafter";
-    let mut app = open(cx, text);
+    let mut app = open(cx, COLUMNS);
     let width = app.editor_width(cx);
     let at = app.in_editor(cx, width / 2., DIVIDER_Y);
     let report = app.input(cx, click(at));
@@ -250,4 +290,102 @@ fn a_widget_that_does_not_say_is_unknown_and_a_dialog_hides_the_editor(cx: &mut 
     assert_eq!(report.receiver, None, "the press never reached the editor");
     assert_eq!(report.consumed, Consumed::Yes, "the backdrop took it");
     assert_eq!(report.focus.as_deref(), Some(UNNAMED_FOCUS));
+}
+
+#[gpui_kit::test]
+fn backspace_on_the_note_list_is_consumed_and_moves_the_focus(cx: &mut TestAppContext) {
+    let mut app = open(cx, "text");
+    let report = app.input(cx, key("backspace"));
+    assert_eq!(
+        report.consumed,
+        Consumed::Yes,
+        "it opened the delete dialog"
+    );
+    assert_eq!(report.focus.as_deref(), Some("note-list"));
+    assert_ne!(report.focus_after.as_deref(), Some("note-list"));
+    assert_eq!(report.revision, report.revision_after);
+    let open = cx
+        .update_window(app.window, |_, window, cx| window.has_active_dialog(cx))
+        .unwrap();
+    assert!(open);
+}
+
+#[gpui_kit::test]
+fn a_focused_dialog_input_is_named(cx: &mut TestAppContext) {
+    let mut app = open(cx, "text");
+    app.input(cx, key("f2"));
+    let report = app.input(cx, click(Location::Target("rename-input".into())));
+    assert_eq!(report.focus_after.as_deref(), Some("rename-input"));
+    let report = app.input(cx, Command::Type { text: "x".into() });
+    assert_eq!(report.focus.as_deref(), Some("rename-input"));
+}
+
+#[gpui_kit::test]
+fn showing_another_note_changes_the_editor_in_the_revision(cx: &mut TestAppContext) {
+    let mut app = open(cx, "text");
+    let report = app.input(cx, click(Location::Target("note-Other".into())));
+    let (before, after) = (report.revision.unwrap(), report.revision_after.unwrap());
+    assert_ne!(before.editor, after.editor);
+    assert_eq!(before.edits, after.edits, "neither note was edited");
+}
+
+/// Each event alone: in a whole click the release's claim would hide a press
+/// that no longer claims.
+#[gpui_kit::test]
+fn a_press_a_selecting_move_and_a_release_are_each_consumed(cx: &mut TestAppContext) {
+    let mut app = open(cx, "some text to select");
+    let from = app.in_editor(cx, 4., 10.);
+    let to = app.in_editor(cx, 80., 10.);
+    let report = app.input(cx, press(from.clone(), Button::Left));
+    assert_eq!(report.consumed, Consumed::Yes, "press");
+    assert_eq!(report.receiver.as_deref(), Some("editor"));
+    let report = app.input(cx, held_move(to.clone()));
+    assert_eq!(report.consumed, Consumed::Yes, "selecting move");
+    let report = app.input(cx, release(to));
+    assert_eq!(report.consumed, Consumed::Yes, "release");
+    // With no button down nothing is dragged any more.
+    let report = app.input(cx, free_move(from.clone()));
+    assert_eq!(report.consumed, Consumed::Unknown, "hover");
+    let report = app.input(cx, release(from));
+    assert_eq!(report.consumed, Consumed::Unknown, "release of nothing");
+}
+
+#[gpui_kit::test]
+fn a_right_press_that_places_the_caret_is_consumed(cx: &mut TestAppContext) {
+    let mut app = open(cx, "some text");
+    let at = app.in_editor(cx, 40., 10.);
+    let report = app.input(cx, press(at, Button::Right));
+    assert_eq!(report.consumed, Consumed::Yes);
+}
+
+#[gpui_kit::test]
+fn a_dragged_column_divider_claims_its_moves_and_release(cx: &mut TestAppContext) {
+    let mut app = open(cx, COLUMNS);
+    let width = app.editor_width(cx);
+    let from = app.in_editor(cx, width / 2., DIVIDER_Y);
+    let to = app.in_editor(cx, width / 2. + 100., DIVIDER_Y);
+    app.input(cx, press(from, Button::Left));
+    let report = app.input(cx, held_move(to.clone()));
+    assert_eq!(report.consumed, Consumed::Yes, "move");
+    let report = app.input(cx, release(to));
+    assert_eq!(report.consumed, Consumed::Yes, "release");
+    assert_ne!(report.revision, report.revision_after, "the ratio is text");
+}
+
+#[gpui_kit::test]
+fn a_dragged_table_grip_claims_its_moves_and_release(cx: &mut TestAppContext) {
+    let table = "text\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |";
+    let mut app = open(cx, table);
+    let grip = app.in_editor(cx, ROW_GRIP.0, ROW_GRIP.1);
+    let below = app.in_editor(cx, ROW_GRIP.0, ROW_GRIP.1 - 36.);
+    // The grips show only once the pointer is over the table.
+    app.input(cx, free_move(grip.clone()));
+    let report = app.input(cx, press(grip, Button::Left));
+    // A press that missed the grip would select text and focus the editor.
+    assert_eq!(report.focus_after.as_deref(), Some("note-list"));
+    let report = app.input(cx, held_move(below.clone()));
+    assert_eq!(report.consumed, Consumed::Yes, "move");
+    let report = app.input(cx, release(below));
+    assert_eq!(report.consumed, Consumed::Yes, "release");
+    assert_ne!(report.revision, report.revision_after, "the rows swapped");
 }

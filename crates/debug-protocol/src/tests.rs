@@ -155,8 +155,14 @@ fn every_answer_round_trips() {
             focus_after: None,
             receiver: Some("editor".into()),
             consumed: Consumed::No,
-            revision: Some(7),
-            revision_after: Some(8),
+            revision: Some(TextRevision {
+                editor: 4,
+                edits: 7,
+            }),
+            revision_after: Some(TextRevision {
+                editor: 4,
+                edits: 8,
+            }),
         }),
         Answer::Error {
             message: "no".into(),

@@ -3,7 +3,6 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui_kit::*;
 
@@ -168,13 +167,6 @@ pub struct Editor {
     revision: u64,
 }
 
-/// One count for all editors, so no two ever share a revision.
-static REVISIONS: AtomicU64 = AtomicU64::new(0);
-
-fn next_revision() -> u64 {
-    REVISIONS.fetch_add(1, Ordering::Relaxed)
-}
-
 impl Editor {
     pub fn new(text: impl Into<String>, cx: &mut Context<Self>) -> Self {
         let buffer = EditorBuffer::new(text);
@@ -207,7 +199,7 @@ impl Editor {
             float_spots: Rc::new(RefCell::new(Vec::new())),
             column_drag: None,
             image_context: None,
-            revision: next_revision(),
+            revision: 0,
         }
     }
 
@@ -500,7 +492,7 @@ impl Editor {
         self.doc_stats.chars()
     }
 
-    /// Changes with every edit of the text.
+    /// Counts this editor's edits of the text.
     #[cfg_attr(not(any(test, feature = "debug-socket")), expect(dead_code))]
     pub fn revision(&self) -> u64 {
         self.revision
@@ -548,7 +540,7 @@ impl Editor {
     ) {
         // These name table rows and columns, which the edit may have removed.
         (self.table_hover, self.table_drag) = (None, None);
-        self.revision = next_revision();
+        self.revision += 1;
         let text = self.buffer.text();
         let patch = self.document_cache.borrow_mut().record_edit(text, edit);
         match &patch {
@@ -596,7 +588,9 @@ impl Editor {
         self.notify_changed(cx);
     }
 
-    /// Returns whether the key is one of its own. Navigation/editing keys only (arrows, Home/End, Backspace/Delete,
+    /// Returns whether the key is one of its own.
+    ///
+    /// Navigation/editing keys only (arrows, Home/End, Backspace/Delete,
     /// Enter, Ctrl/Cmd+A/C/X/V/Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Left/Right for
     /// word-wise movement/selection) — plain character typing goes through
     /// `EntityInputHandler::replace_text_in_range` instead (`input_handler.rs`,

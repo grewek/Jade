@@ -43,7 +43,8 @@ act (WHERE is a target name like note-Big, or x,y; a name means the centre of th
 element's visible part, whatever is drawn there)
 Each input prints what happened to it: who had the focus before -> after, which
 named element the pointer reached, whether it was consumed (yes, no, or unknown
-where a widget does not say) and the note's text revision before -> after.
+where a widget does not say) and the text revision (EDITOR/EDITS; each open note
+has its own editor) before -> after.
   click WHERE [--right|--middle] [--double|--triple] [--shift --ctrl --alt --meta]
   move WHERE [--held] | down WHERE | up WHERE   (--held: left button down during the move)
   drag WHERE DX [DY] [STEPS]    press at WHERE, move by DX,DY px in STEPS held moves (default 8), release

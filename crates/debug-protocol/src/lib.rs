@@ -413,6 +413,15 @@ pub struct Target {
 /// [`InputReport::focus`] when something without a name has the focus.
 pub const UNNAMED_FOCUS: &str = "(unnamed)";
 
+/// Which text was shown, and in which state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextRevision {
+    /// Which editor: each open note has its own.
+    pub editor: u64,
+    /// That editor's count of edits.
+    pub edits: u64,
+}
+
 /// Whether an input was used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -441,11 +450,10 @@ pub struct InputReport {
     /// keys, and where no named element is hit, e.g. behind a dialog.
     pub receiver: Option<String>,
     pub consumed: Consumed,
-    /// The open note's text revision: it changes with every edit and differs
-    /// between editors, so it also changes when another note is shown. `None`
-    /// with no note open.
-    pub revision: Option<u64>,
-    pub revision_after: Option<u64>,
+    /// The open note's text revision: it changes with every edit, and when
+    /// another note is shown. `None` with no note open.
+    pub revision: Option<TextRevision>,
+    pub revision_after: Option<TextRevision>,
 }
 
 /// Longest slice `Command::ReadEditorText` returns.

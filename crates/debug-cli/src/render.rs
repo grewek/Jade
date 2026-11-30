@@ -59,7 +59,9 @@ fn input_text(report: &InputReport) -> String {
     format!(
         "ok  consumed: {consumed}{receiver}  focus: {}  revision: {}",
         change(&report.focus, &report.focus_after, String::clone),
-        change(&report.revision, &report.revision_after, u64::to_string),
+        change(&report.revision, &report.revision_after, |r| {
+            format!("{}/{}", r.editor, r.edits)
+        }),
     )
 }
 
@@ -209,6 +211,7 @@ pub(crate) fn frame_summary(frames: &[FrameSample]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jade_debug_protocol::TextRevision;
 
     #[test]
     fn invariants_print_ok_or_fail_with_every_problem() {
@@ -230,12 +233,18 @@ mod tests {
             focus_after: Some("editor".into()),
             receiver: Some("editor".into()),
             consumed: Consumed::Yes,
-            revision: Some(3),
-            revision_after: Some(3),
+            revision: Some(TextRevision {
+                editor: 7,
+                edits: 3,
+            }),
+            revision_after: Some(TextRevision {
+                editor: 7,
+                edits: 3,
+            }),
         };
         assert_eq!(
             answer_text(&Answer::Input(report)).unwrap(),
-            "ok  consumed: yes  on editor  focus: note-list -> editor  revision: 3"
+            "ok  consumed: yes  on editor  focus: note-list -> editor  revision: 7/3"
         );
         assert_eq!(
             answer_text(&Answer::Input(InputReport::default())).unwrap(),
