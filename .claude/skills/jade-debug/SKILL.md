@@ -39,7 +39,7 @@ Coordinates are logical px relative to the element. Prefer `expect` once you kno
 
 ## Fuzzing
 
-`$J fuzz --seed 1 --runs 20 --steps 200` starts its own headless apps (build as above) sends random input and checks after every step. It reports a lost focus, a key or press nothing used, and an edit or scroll that did nothing without a reason. Each finding names the command that repeats it and lists its last steps with their replies; `--trace` prints every step. Frame times count only for a `--release` app. `--bin target/debug/jade-app` also checks the debug assertions.
+`$J fuzz --seed 1 --runs 20 --steps 200` starts its own headless apps (build as above) sends random input and checks after every step. It reports a lost focus, a key or press nothing used, and an edit or scroll that did nothing without a reason. Each finding names the command that repeats it and lists its last steps with their replies; `--trace` prints every step. Frame times count only for a `--release` app (`$J build` says which is running). `--bin target/debug/jade-app` also checks the debug assertions.
 
 ## Rules that save time
 
