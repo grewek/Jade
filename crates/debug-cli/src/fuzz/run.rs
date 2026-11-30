@@ -5,7 +5,7 @@ use std::path::Path;
 
 use jade_debug_protocol::{
     Answer, AppState, Button, Command, FRAME_BUDGET_US, FrameSample, InputReport, Location,
-    Modifiers, Point, Query, Target,
+    Modifiers, Point, Query, Target, TextState,
 };
 
 use super::actions::{self, Across, Spot, Step};
@@ -13,7 +13,10 @@ use super::app::{App, Gone, NOTE};
 use super::effects;
 use super::findings::{Findings, Kind, Seen};
 use super::rng::Rng;
+use super::writes::Gestures;
 use crate::render::input_text;
+
+mod text_checks;
 
 /// How the app's error for typed text that reached nothing starts.
 const TEXT_LOST: &str = "nothing consumed the typed text";
@@ -72,6 +75,10 @@ struct Run<'a> {
     last_frame: u64,
     /// The next frame is the first after opening or resizing.
     first_frame_next: bool,
+    /// The text as the last step left it.
+    state: TextState,
+    /// What the left button was sent to do in the step being taken.
+    gestures: Gestures,
     findings: &'a mut Findings,
 }
 
@@ -230,6 +237,7 @@ impl Run<'_> {
             return Ok(None);
         };
         let on_the_pane = self.pane()?.is_some_and(|pane| contains(&pane, held.at));
+        self.gestures.released = true;
         let report = self.input(Command::MouseUp {
             at: Location::Point(held.at),
             button: Button::Left,
@@ -327,7 +335,13 @@ impl Run<'_> {
                 count,
                 modifiers,
             } => match self.place(*at)? {
-                Some(at) => self.input(click(Location::Point(at), *count, *modifiers)),
+                Some(at) => {
+                    self.gestures = Gestures {
+                        pressed: true,
+                        released: true,
+                    };
+                    self.input(click(Location::Point(at), *count, *modifiers))
+                }
                 None => Ok(None),
             },
             Step::Press(at) => {
@@ -335,6 +349,7 @@ impl Run<'_> {
                     return Ok(None);
                 };
                 self.held = Some(Held { at, resized: false });
+                self.gestures.pressed = true;
                 self.input(Command::MouseDown {
                     at: Location::Point(at),
                     button: Button::Left,
@@ -448,10 +463,23 @@ impl Run<'_> {
         }
     }
 
+    /// Takes `step` and checks what it came to.
+    fn take(&mut self, step: &Step) -> Result<(), Stop> {
+        self.gestures = Gestures::default();
+        if let Some(report) = self.perform(step)? {
+            self.judge(step, &report);
+        }
+        self.return_to_the_note()?;
+        self.check_writes(step)?;
+        self.check()
+    }
+
     fn steps(&mut self, rng: &mut Rng, steps: u32) -> Result<(), Stop> {
         self.ask_build()?;
         self.open_note()?;
         self.check()?;
+        // Also empties what wrote before the first step.
+        self.state = self.text_state()?;
         let mut held = false;
         for number in 1..=steps {
             let step = actions::step(rng, &mut held);
@@ -463,11 +491,7 @@ impl Run<'_> {
             if self.trace {
                 eprintln!("seed {} step {number}: {step}", self.seed);
             }
-            if let Some(report) = self.perform(&step)? {
-                self.judge(&step, &report);
-            }
-            self.return_to_the_note()?;
-            self.check()?;
+            self.take(&step)?;
         }
         Ok(())
     }
@@ -493,6 +517,8 @@ pub(super) fn run(
         held: None,
         last_frame: 0,
         first_frame_next: true,
+        state: TextState::default(),
+        gestures: Gestures::default(),
         findings,
     };
     let gone = match run.steps(&mut rng, steps) {
