@@ -2,6 +2,7 @@
 //! other numbers in its text, so findings are grouped by their text without
 //! the numbers and reported once, with where each was first seen.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +15,10 @@ pub(super) enum Kind {
     Invariant,
     /// A frame over its budget.
     SlowFrame,
+    /// A step that did not do what its kind has to do.
+    Effect,
+    /// The editor lost the focus with nothing to take it.
+    Focus,
 }
 
 impl Kind {
@@ -28,6 +33,8 @@ impl Kind {
             Kind::Hang => "hang",
             Kind::Invariant => "invariant",
             Kind::SlowFrame => "slow frame",
+            Kind::Effect => "no effect",
+            Kind::Focus => "focus",
         }
     }
 }
@@ -57,6 +64,9 @@ const MAX_FINDINGS: usize = 100;
 pub(super) struct Findings {
     pub list: Vec<Finding>,
     pub dropped: u32,
+    /// How often each reason excused a step. Shown, so that a reason given
+    /// too freely stands out.
+    pub excuses: BTreeMap<String, u32>,
 }
 
 /// `text` with every run of digits replaced by `#`.
@@ -97,6 +107,15 @@ impl Findings {
         true
     }
 
+    pub(super) fn excuse(&mut self, reason: &str) {
+        match self.excuses.get_mut(reason) {
+            Some(times) => *times += 1,
+            None => {
+                self.excuses.insert(reason.to_owned(), 1);
+            }
+        }
+    }
+
     /// Whether the run counts as failed. `crashes_only` is how CI judges:
     /// everything else is reported only.
     pub(super) fn fails(&self, crashes_only: bool) -> bool {
@@ -125,6 +144,12 @@ impl Findings {
             );
             for step in &f.first.trail {
                 let _ = write!(out, "\n    {step}");
+            }
+        }
+        if !self.excuses.is_empty() {
+            out.push_str("\n\nsteps that changed nothing, by the reason given:");
+            for (reason, times) in &self.excuses {
+                let _ = write!(out, "\n  {times:>6}  {reason}");
             }
         }
         out
@@ -159,6 +184,16 @@ mod tests {
             report.contains("--seed 2 --runs 1 --steps 1\n    key up"),
             "{report}"
         );
+    }
+
+    #[test]
+    fn the_report_counts_the_reasons_given() {
+        let mut found = Findings::default();
+        assert!(!found.report().contains("by the reason given"));
+        found.excuse("nothing to undo");
+        found.excuse("nothing to undo");
+        assert!(found.report().ends_with("     2  nothing to undo"));
+        assert!(!found.fails(false), "a reason is no finding");
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 mod actions;
 mod app;
+mod effects;
 mod findings;
 mod rng;
 mod run;
