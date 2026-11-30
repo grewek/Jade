@@ -11,10 +11,16 @@ pub(crate) fn start_if_enabled() {}
 
 pub(crate) fn install(_app: &Entity<JadeApp>, _cx: &mut App) {}
 
+pub(crate) mod claim {
+    pub(crate) fn input() {}
+}
+
 pub(crate) mod targets {
-    use gpui_kit::SharedString;
+    use gpui_kit::{FocusHandle, SharedString};
 
     pub(crate) fn begin_frame() {}
+
+    pub(crate) fn name_focus(_name: &'static str, _handle: &FocusHandle) {}
 
     /// `.debug_name(..)` that names nothing: returns the element unchanged.
     pub(crate) trait DebugName: Sized {

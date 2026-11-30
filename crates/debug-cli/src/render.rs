@@ -2,8 +2,8 @@
 //! own encoder so there is one definition of the wire format).
 
 use jade_debug_protocol::{
-    Answer, Event, FRAME_BUDGET_US, FactValue, FactsReply, FrameSample, Message, Target,
-    encode_line,
+    Answer, Consumed, Event, FRAME_BUDGET_US, FactValue, FactsReply, FrameSample, InputReport,
+    Message, Target, encode_line,
 };
 
 /// An encoded protocol line without its newline.
@@ -31,6 +31,38 @@ fn invariants_text(problems: &[String], omitted: usize) -> Result<String, String
     ))
 }
 
+/// `before` or, where it changed, `before -> after`.
+fn change<T: PartialEq>(
+    before: &Option<T>,
+    after: &Option<T>,
+    show: impl Fn(&T) -> String,
+) -> String {
+    let show = |value: &Option<T>| value.as_ref().map_or_else(|| "none".into(), &show);
+    if before == after {
+        show(before)
+    } else {
+        format!("{} -> {}", show(before), show(after))
+    }
+}
+
+/// One line: what happened to an input.
+fn input_text(report: &InputReport) -> String {
+    let consumed = match report.consumed {
+        Consumed::Yes => "yes",
+        Consumed::No => "no",
+        Consumed::Unknown => "unknown",
+    };
+    let receiver = report
+        .receiver
+        .as_ref()
+        .map_or_else(String::new, |name| format!("  on {name}"));
+    format!(
+        "ok  consumed: {consumed}{receiver}  focus: {}  revision: {}",
+        change(&report.focus, &report.focus_after, String::clone),
+        change(&report.revision, &report.revision_after, u64::to_string),
+    )
+}
+
 pub(crate) fn event_line(event: &Event) -> String {
     trimmed(encode_line(&Message::Event {
         event: event.clone(),
@@ -41,6 +73,7 @@ pub(crate) fn event_line(event: &Event) -> String {
 pub(crate) fn answer_text(answer: &Answer) -> Result<String, String> {
     Ok(match answer {
         Answer::Ok => "ok".into(),
+        Answer::Input(report) => input_text(report),
         Answer::Error { message } => return Err(message.clone()),
         Answer::Targets { targets } => targets_table(targets),
         Answer::FrameTimes { frames } => frame_summary(frames),
@@ -187,6 +220,26 @@ mod tests {
         assert_eq!(
             answer_text(&answer(&["a", "b"], 3)),
             Err("5 problems\n  a\n  b\n  and 3 more".into())
+        );
+    }
+
+    #[test]
+    fn input_reports_print_on_one_line_with_changes_as_arrows() {
+        let report = InputReport {
+            focus: Some("note-list".into()),
+            focus_after: Some("editor".into()),
+            receiver: Some("editor".into()),
+            consumed: Consumed::Yes,
+            revision: Some(3),
+            revision_after: Some(3),
+        };
+        assert_eq!(
+            answer_text(&Answer::Input(report)).unwrap(),
+            "ok  consumed: yes  on editor  focus: note-list -> editor  revision: 3"
+        );
+        assert_eq!(
+            answer_text(&Answer::Input(InputReport::default())).unwrap(),
+            "ok  consumed: unknown  focus: none  revision: none"
         );
     }
 

@@ -7,6 +7,7 @@
 #[cfg(test)]
 mod acceptance;
 mod capture;
+pub(crate) mod claim;
 mod client;
 mod commands;
 pub(crate) mod frames;
@@ -16,6 +17,9 @@ mod input;
 mod invariants;
 mod pixels;
 mod pump;
+mod report;
+#[cfg(test)]
+mod report_tests;
 pub(crate) mod targets;
 #[cfg(test)]
 pub(crate) mod test_client;

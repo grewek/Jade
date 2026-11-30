@@ -150,6 +150,14 @@ fn every_answer_round_trips() {
     };
     let answers = vec![
         Answer::Ok,
+        Answer::Input(InputReport {
+            focus: Some(UNNAMED_FOCUS.into()),
+            focus_after: None,
+            receiver: Some("editor".into()),
+            consumed: Consumed::No,
+            revision: Some(7),
+            revision_after: Some(8),
+        }),
         Answer::Error {
             message: "no".into(),
         },

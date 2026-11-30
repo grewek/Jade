@@ -129,6 +129,7 @@ pub(super) fn register_mouse_handling(
             editor_entity.update(cx, |editor, cx| {
                 if editor.is_table_line_at(offset) || editor.buffer().selection().is_none() {
                     editor.place_from_pointer(offset, false);
+                    crate::debug_server::claim::input();
                     cx.notify();
                 }
             });
@@ -141,18 +142,14 @@ pub(super) fn register_mouse_handling(
             if phase != DispatchPhase::Bubble
                 || event.button != MouseButton::Left
                 || !bounds.contains(&event.position)
-                // A raw `window.on_mouse_event` listener isn't hitbox-aware
-                // — it fires purely off `bounds.contains(...)`, regardless
-                // of a `Dialog`'s own occluding backdrop sitting visually
-                // on top (GPUI's `occlude()` only gates `Hitbox::is_hovered`-
-                // based convenience wrappers like `.on_click`, never the raw
-                // mouse-listener dispatch loop). Without this guard, a click
-                // on a dialog that happens to be positioned over the editor
-                // (e.g. Settings) also starts a drag-select here.
+                // A raw listener isn't hitbox-aware: `occlude()` gates
+                // `.on_click` and the like, so without this a click on a
+                // dialog over the editor also starts a drag-select here.
                 || window.has_active_dialog(cx)
             {
                 return;
             }
+            crate::debug_server::claim::input();
             let Hit {
                 offset,
                 checkbox,
@@ -199,6 +196,7 @@ pub(super) fn register_mouse_handling(
             }
             let dialog = window.has_active_dialog(cx);
             if let Some(drag) = editor_entity.read(cx).column_drag.clone() {
+                crate::debug_server::claim::input();
                 let percent = column_drag_percent(
                     editor_entity.read(cx),
                     &view,
@@ -215,6 +213,7 @@ pub(super) fn register_mouse_handling(
                 return;
             }
             if let Some(drag) = editor_entity.read(cx).table_drag {
+                crate::debug_server::claim::input();
                 let over =
                     drop_for_pointer(editor_entity.read(cx), &view, drag, event.position, window);
                 if let Some(over) = over.filter(|&o| !dialog && o != drag.over) {
@@ -282,6 +281,7 @@ pub(super) fn register_mouse_handling(
             if dialog {
                 return;
             }
+            crate::debug_server::claim::input();
             let offset = offset_for_position(editor_entity.read(cx), &view, event.position, window);
             editor_entity.update(cx, |editor, cx| {
                 let offset = editor.clamp_to_cell(offset);
@@ -296,6 +296,9 @@ pub(super) fn register_mouse_handling(
             return;
         }
         editor_entity.update(cx, |editor, cx| {
+            if editor.is_dragging || editor.table_drag.is_some() || editor.column_drag.is_some() {
+                crate::debug_server::claim::input();
+            }
             if editor.table_drag.is_some() {
                 editor.finish_table_drag(window, cx);
             }
@@ -310,20 +313,11 @@ pub(super) fn register_mouse_handling(
     });
 }
 
-/// The byte offset closest to `position` (window coordinates): the line
-/// whose accumulated vertical extent `position`'s `y` falls into (no
-/// longer a plain division by `line_height`, now that a wrapped line's own
-/// height can be a multiple of it — see `shape_display_line`'s
-/// `wrap_width_for`), then the closest char boundary within it — in its
-/// *display* text, i.e. accounting for any Live Preview markup hidden on a
-/// non-active line — via `WrappedLineLayout::closest_index_for_position`
-/// (through `WrappedLine`'s `Deref`, now taking a full `Point` rather than
-/// a bare `x`, since which *row* of a wrapped line matters too), mapped
-/// back to a raw buffer offset via `DisplayLine::raw_offset_for_display`.
-/// Only reshapes lines within `visible_line_range` (a click outside that —
-/// shouldn't happen in practice, since clicks land inside the visible
-/// viewport by construction — falls back to that range's own nearest
-/// edge rather than scanning the rest of the document).
+/// The byte offset closest to `position` (window coordinates): the line whose
+/// vertical extent holds its `y` (a wrapped line has several rows), then the
+/// closest char boundary in that line's display text, which hides Live Preview
+/// markup, mapped back to a buffer offset. Only lines in `visible_line_range`
+/// are reshaped; a point outside gets that range's nearest edge.
 pub(super) fn offset_for_position(
     editor: &Editor,
     view: &FrameView,

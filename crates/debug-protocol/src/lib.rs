@@ -41,8 +41,9 @@ pub enum Button {
     Middle,
 }
 
-/// Where a mouse command lands: raw coordinates, or a named element whose
-/// last-painted bounds the app resolves to their center.
+/// Where a mouse command lands: raw coordinates, or a named element. A name
+/// aims at the centre of the element's visible part as last painted, whatever
+/// is drawn there.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Location {
@@ -409,6 +410,44 @@ pub struct Target {
     pub visible: bool,
 }
 
+/// [`InputReport::focus`] when something without a name has the focus.
+pub const UNNAMED_FOCUS: &str = "(unnamed)";
+
+/// Whether an input was used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Consumed {
+    /// A handler took it, or it scrolled the editor.
+    Yes,
+    /// Nothing took it. Said only where the app can tell: keys, typed text,
+    /// and a left press or a scroll on the editor.
+    No,
+    /// A pointer input that no handler claimed, where one may still have
+    /// acted: most widgets do not say whether they used a click.
+    #[default]
+    Unknown,
+}
+
+/// What happened to one input command. "After" is read once the window has
+/// painted the effect.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct InputReport {
+    /// `debug_name` of what had the keyboard focus before the input, or
+    /// [`UNNAMED_FOCUS`]; `None` when nothing had it.
+    pub focus: Option<String>,
+    pub focus_after: Option<String>,
+    /// For a pointer input, the innermost named element under the pointer at
+    /// the press (for a move, release or scroll: at that event). `None` for
+    /// keys, and where no named element is hit, e.g. behind a dialog.
+    pub receiver: Option<String>,
+    pub consumed: Consumed,
+    /// The open note's text revision: it changes with every edit and differs
+    /// between editors, so it also changes when another note is shown. `None`
+    /// with no note open.
+    pub revision: Option<u64>,
+    pub revision_after: Option<u64>,
+}
+
 /// Longest slice `Command::ReadEditorText` returns.
 pub const MAX_TEXT_BYTES: usize = 16 * 1024;
 /// Frames the app remembers for `Query::FrameTimes`.
@@ -501,6 +540,8 @@ pub struct MemoryInfo {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
     Ok,
+    /// Reply to an input command that was delivered.
+    Input(InputReport),
     Error {
         message: String,
     },

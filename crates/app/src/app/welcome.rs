@@ -33,6 +33,8 @@ impl JadeApp {
             let muted = ThemeEngine::color(cx, Role::TextMuted);
             let error = ThemeEngine::color(cx, Role::Error);
             let message = problem.read(cx).clone();
+            let focus = input.read(cx).focus_handle(cx);
+            crate::debug_server::targets::name_focus("vault-path-input", &focus);
             dialog
                 .title("Welcome to Jade")
                 .close_button(false)

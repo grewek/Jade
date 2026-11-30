@@ -6,7 +6,7 @@ use jade_debug_protocol::{
     Answer, AppState, Command, EditorState, Event, MAX_TEXT_BYTES, Query, ThemeState, Topic,
 };
 
-use super::input;
+use super::{input, report};
 use crate::JadeApp;
 use crate::theme::{Kind, Role, ThemeEngine};
 
@@ -47,7 +47,7 @@ pub(super) fn execute(command: Command, app: &WeakEntity<JadeApp>, cx: &mut App)
         }
         Command::Resize { width, height } => resize(width, height, cx),
         Command::FocusEditor => focus_editor(app, cx),
-        command if input::is_input(&command) => inject(&command, cx),
+        command if input::is_input(&command) => inject(&command, app, cx),
         other => error(format!("not implemented yet: {other:?}")),
     }
 }
@@ -133,17 +133,28 @@ fn focus_editor(app: &WeakEntity<JadeApp>, cx: &mut App) -> Answer {
     }
 }
 
-fn inject(command: &Command, cx: &mut App) -> Answer {
-    let Some(handle) = first_window(cx) else {
-        return error("no window is open");
+/// What input answers when typed text reached nothing.
+const NOT_CONSUMED: &str = "nothing consumed the typed text: no text field has focus. \
+     Focus the note's editor (`jade-debug focus`) or click an input first";
+
+fn inject(command: &Command, app: &WeakEntity<JadeApp>, cx: &mut App) -> Answer {
+    let (Some(app), Some(handle)) = (app.upgrade(), first_window(cx)) else {
+        return error("the app window is gone");
     };
     if super::wants(Topic::Input) {
         super::emit(&Event::Input {
             description: format!("{command:?}"),
         });
     }
-    match handle.update(cx, |_, window, cx| input::apply(command, window, cx)) {
-        Ok(Ok(())) => Answer::Ok,
+    let applied = handle.update(cx, |_, window, cx| {
+        let before = report::look(app.read(cx), window, cx);
+        let effect = input::apply(command, window, cx)?;
+        let after = report::look(app.read(cx), window, cx);
+        Ok::<_, String>(report::report(command, effect, before, after))
+    });
+    match applied {
+        Ok(Ok(report)) if report::text_was_lost(command, &report) => error(NOT_CONSUMED),
+        Ok(Ok(report)) => Answer::Input(report),
         Ok(Err(message)) => error(message),
         Err(err) => error(format!("window unavailable: {err}")),
     }
