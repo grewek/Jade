@@ -46,7 +46,7 @@ fn change<T: PartialEq>(
 }
 
 /// One line: what happened to an input.
-fn input_text(report: &InputReport) -> String {
+pub(crate) fn input_text(report: &InputReport) -> String {
     let consumed = match report.consumed {
         Consumed::Yes => "yes",
         Consumed::No => "no",
@@ -56,8 +56,13 @@ fn input_text(report: &InputReport) -> String {
         .receiver
         .as_ref()
         .map_or_else(String::new, |name| format!("  on {name}"));
+    let unchanged = report
+        .unchanged
+        .as_ref()
+        .map(|why| format!("  unchanged: {why}"))
+        .unwrap_or_default();
     format!(
-        "ok  consumed: {consumed}{receiver}  focus: {}  revision: {}",
+        "ok  consumed: {consumed}{receiver}  focus: {}  revision: {}{unchanged}",
         change(&report.focus, &report.focus_after, String::clone),
         change(&report.revision, &report.revision_after, |r| {
             format!("{}/{}", r.editor, r.edits)
@@ -241,10 +246,12 @@ mod tests {
                 editor: 7,
                 edits: 3,
             }),
+            unchanged: Some("nothing to undo".into()),
         };
         assert_eq!(
             answer_text(&Answer::Input(report)).unwrap(),
-            "ok  consumed: yes  on editor  focus: note-list -> editor  revision: 7/3"
+            "ok  consumed: yes  on editor  focus: note-list -> editor  revision: 7/3  \
+             unchanged: nothing to undo"
         );
         assert_eq!(
             answer_text(&Answer::Input(InputReport::default())).unwrap(),

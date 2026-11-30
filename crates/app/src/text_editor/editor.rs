@@ -647,6 +647,8 @@ impl Editor {
                     {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
                         self.record_edit(edit, window, cx);
+                    } else {
+                        crate::debug_server::claim::unchanged("nothing is selected");
                     }
                     return true;
                 }
@@ -666,6 +668,8 @@ impl Editor {
                         let edit = edit_for_insertion(old_range, text.len());
                         self.buffer.insert(&text);
                         self.record_edit(edit, window, cx);
+                    } else {
+                        crate::debug_server::claim::unchanged("the clipboard has no text");
                     }
                     return true;
                 }
@@ -680,6 +684,9 @@ impl Editor {
                         // A restored caret never stays where typing would end
                         // a region.
                         self.skip_hidden_lines(true, false);
+                    } else {
+                        let reason = ["nothing to undo", "nothing to redo"][usize::from(shift)];
+                        crate::debug_server::claim::unchanged(reason);
                     }
                     return true;
                 }
@@ -747,6 +754,7 @@ impl Editor {
             // needed.
             "backspace" => {
                 if self.buffer.selection().is_none() && self.at_region_edge(true) {
+                    crate::debug_server::claim::unchanged("at the edge of a column region");
                     return true;
                 }
                 if let Some(edit) = edit_for_deletion(self.buffer.selection()) {
@@ -756,7 +764,9 @@ impl Editor {
                     let old_cursor = self.buffer.cursor();
                     self.buffer.delete_backward();
                     let new_cursor = self.buffer.cursor();
-                    if new_cursor != old_cursor {
+                    if new_cursor == old_cursor {
+                        crate::debug_server::claim::unchanged("at the start of the note");
+                    } else {
                         self.record_edit(
                             TextEdit {
                                 start_byte: new_cursor,
@@ -773,6 +783,7 @@ impl Editor {
             // end has to come from the byte-length delta instead.
             "delete" => {
                 if self.buffer.selection().is_none() && self.at_region_edge(false) {
+                    crate::debug_server::claim::unchanged("at the edge of a column region");
                     return true;
                 }
                 if let Some(edit) = edit_for_deletion(self.buffer.selection()) {
@@ -783,7 +794,9 @@ impl Editor {
                     let old_len = self.buffer.text().len();
                     self.buffer.delete_forward();
                     let new_len = self.buffer.text().len();
-                    if new_len != old_len {
+                    if new_len == old_len {
+                        crate::debug_server::claim::unchanged("at the end of the note");
+                    } else {
                         self.record_edit(
                             TextEdit {
                                 start_byte: old_cursor,
@@ -853,7 +866,9 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.tab_in_table(true, window, cx);
+        if !self.tab_in_table(true, window, cx) {
+            crate::debug_server::claim::unchanged("shift-tab does nothing outside a table");
+        }
     }
 }
 

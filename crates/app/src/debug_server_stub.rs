@@ -13,6 +13,8 @@ pub(crate) fn install(_app: &Entity<JadeApp>, _cx: &mut App) {}
 
 pub(crate) mod claim {
     pub(crate) fn input() {}
+
+    pub(crate) fn unchanged(_reason: &'static str) {}
 }
 
 pub(crate) mod targets {

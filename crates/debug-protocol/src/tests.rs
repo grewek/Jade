@@ -163,6 +163,7 @@ fn every_answer_round_trips() {
                 editor: 4,
                 edits: 8,
             }),
+            unchanged: Some("nothing to undo".into()),
         }),
         Answer::Error {
             message: "no".into(),

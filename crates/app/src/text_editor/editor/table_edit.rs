@@ -333,6 +333,7 @@ impl Editor {
     ) -> bool {
         let cursor = self.buffer.cursor();
         if cursor == if forward { cell.hi } else { cell.lo } {
+            crate::debug_server::claim::unchanged("at the edge of a table cell");
             return true;
         }
         let text = self.buffer.text();
@@ -398,7 +399,11 @@ impl Editor {
         let Some(cell) = self.editing_cell() else {
             return false;
         };
-        if !self.move_to_neighbour(&cell, !backwards, true) && !backwards {
+        if self.move_to_neighbour(&cell, !backwards, true) {
+            crate::debug_server::claim::unchanged("tab moved to another table cell");
+        } else if backwards {
+            crate::debug_server::claim::unchanged("already in the table's first cell");
+        } else {
             self.append_row(&cell, 0, window, cx);
         }
         cx.notify();
@@ -513,6 +518,7 @@ impl Editor {
         if let Some(line) = next {
             if let Some(target) = self.cell_at_line(line, cell.column) {
                 self.buffer.set_cursor(target.lo, false);
+                crate::debug_server::claim::unchanged("enter moved to the next table row");
             }
             return;
         }

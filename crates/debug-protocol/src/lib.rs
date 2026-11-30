@@ -454,6 +454,10 @@ pub struct InputReport {
     /// another note is shown. `None` with no note open.
     pub revision: Option<TextRevision>,
     pub revision_after: Option<TextRevision>,
+    /// Why the editor deliberately did nothing, said by the code that decided
+    /// so, e.g. "nothing to undo"; for a scroll, that the note ends there.
+    /// With several keys in one command, the last one said.
+    pub unchanged: Option<String>,
 }
 
 /// Longest slice `Command::ReadEditorText` returns.
