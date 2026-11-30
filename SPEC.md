@@ -362,7 +362,7 @@ Controls drawn in the note that a click or a drag acts on, shown while the point
 | C-11 | **A drop on the place it came from writes nothing.** |
 | C-12 | **An edit during a drag cancels it**: the release writes nothing. This includes an edit that removes the dragged row, column or region. |
 | C-13 | **The caret stays with its text** (L-13) and **undo restores it** (L-14), with one exception: after `+` in a table (C-2, C-3), the caret goes to the new cell (the first cell of a new row, the header cell of a new column). |
-| C-14 | **A click on a control does not take the focus** from where it is. |
+| C-14 | **A click on a control does not take the focus** from where it is, except `+` in a table (C-2, C-3): it gives the editor the focus, so typing goes into the new cell. |
 
 ## 11. Limits
 
