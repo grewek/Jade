@@ -311,3 +311,28 @@ fn launch_can_ask_for_the_headless_mode() {
     };
     assert!(!args.headless && args.size.is_none());
 }
+
+#[test]
+fn focus_clipboard_and_resize_have_subcommands() {
+    let command = |line: &str| match parse_action(&split_words(line).unwrap()) {
+        Ok(Action::Send(command)) => command,
+        _ => panic!("{line:?} did not parse as a command"),
+    };
+    assert_eq!(command("focus"), Command::FocusEditor);
+    assert_eq!(
+        command(r"clipboard two\nlines"),
+        Command::SetClipboard {
+            text: "two\nlines".into()
+        }
+    );
+    assert_eq!(
+        command("resize 900x600.5"),
+        Command::Resize {
+            width: 900.,
+            height: 600.5
+        }
+    );
+    for bad in ["clipboard", "resize", "resize 900", "resize ax600"] {
+        assert!(parse_action(&split_words(bad).unwrap()).is_err(), "{bad:?}");
+    }
+}
