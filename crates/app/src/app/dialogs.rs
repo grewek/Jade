@@ -317,7 +317,9 @@ impl JadeApp {
         cx: &mut App,
     ) {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(current_title));
-        window.open_dialog(cx, move |dialog, _window, _cx| {
+        window.open_dialog(cx, move |dialog, _window, cx| {
+            let focus = input.read(cx).focus_handle(cx);
+            crate::debug_server::targets::name_focus("rename-input", &focus);
             let input = input.clone();
             let app = app.clone();
             let id = id.clone();
@@ -394,7 +396,9 @@ impl JadeApp {
         cx: &mut App,
     ) {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(current_name));
-        window.open_dialog(cx, move |dialog, _window, _cx| {
+        window.open_dialog(cx, move |dialog, _window, cx| {
+            let focus = input.read(cx).focus_handle(cx);
+            crate::debug_server::targets::name_focus("rename-folder-input", &focus);
             let input = input.clone();
             let app = app.clone();
             let id = id.clone();
@@ -471,7 +475,9 @@ impl JadeApp {
         cx: &mut App,
     ) {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Folder name"));
-        window.open_dialog(cx, move |dialog, _window, _cx| {
+        window.open_dialog(cx, move |dialog, _window, cx| {
+            let focus = input.read(cx).focus_handle(cx);
+            crate::debug_server::targets::name_focus("create-folder-input", &focus);
             let input = input.clone();
             let app = app.clone();
             let parent = parent.clone();

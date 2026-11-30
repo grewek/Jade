@@ -211,6 +211,7 @@ impl Render for JadeApp {
     )]
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         debug_server::targets::begin_frame();
+        debug_server::targets::name_focus("note-list", &self.sidebar_focus);
         let tab_bar = div()
             .flex()
             .flex_row()
@@ -273,6 +274,7 @@ impl Render for JadeApp {
                             ),
                     )
                     .child(scroll_list("vault-scroll", &self.vault_scroll, tree_rows))
+                    .debug_name("note-list")
                     .into_any_element()
             }
             SidebarTab::Search => self.render_search_panel(cx),

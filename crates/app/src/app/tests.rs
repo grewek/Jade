@@ -1299,7 +1299,7 @@ fn call_on_main(
             client.try_recv(std::time::Duration::from_millis(10))
             && got == req
         {
-            return answer;
+            return crate::debug_server::test_client::without_report(answer);
         }
     }
     panic!("the main thread never answered request {req}");
@@ -1685,13 +1685,10 @@ fn an_input_reply_waits_for_the_window_to_paint_it(cx: &mut TestAppContext) {
     assert_eq!(simulate_frame(cx), 1);
     cx.run_until_parked();
     let reply = client.try_recv(std::time::Duration::from_secs(2));
-    assert_eq!(
+    assert!(matches!(
         reply,
-        Some(Message::Response {
-            req,
-            answer: Answer::Ok
-        })
-    );
+        Some(Message::Response { req: got, answer: Answer::Input(_) }) if got == req
+    ));
     std::fs::remove_file(&sock).unwrap();
 }
 

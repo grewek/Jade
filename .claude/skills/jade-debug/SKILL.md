@@ -15,7 +15,7 @@ export JADE_DEBUG_SOCKET=/tmp/jade-debug.sock   # the default socket launch uses
 $J targets                          # what is on screen, by name, with bounds
 $J script <<'EOF2'
 click note-Big
-click editor
+focus
 type hello\nworld
 text 0 40
 state
@@ -45,7 +45,9 @@ Coordinates are logical px relative to the element. Prefer `expect` once you kno
 
 - **Never debug on the real vault.** Typing autosaves. `launch` copies by default; keep it that way.
 - **The window must be visible.** An occluded window gets no frames: input is unconfirmed (error after 3s), `paint`/`frames` stay silent. Ask the user to leave it in front; do not move their windows or take screenshots of their desktop.
-- **Click `editor` to focus text**, not `editor-pane` (the scroll container, tall for short notes). `type` errors if nothing consumed the text.
+- **Use `focus` to give the editor the keyboard.** `click TARGET` aims at the centre of the target's visible part, so `click editor` hits whatever the note shows there (a checkbox toggles, a column divider keeps the focus).
+- **Read the reply to every input:** `consumed: yes|no|unknown`, `on <element>` for pointer input, `focus: before -> after`, `revision: before -> after` as `EDITOR/EDITS` (the second number counts edits, the first changes when another note is shown). Keys act on whatever has the focus, so check it before `backspace` or `enter`. `unknown` means a widget that does not say; check its effect. `type` errors if its text was lost.
+- `clipboard TEXT` then `key ctrl+v` pastes; `resize 900x600` resizes the window.
 - **Replies mean painted.** Input commands answer after the window painted their effect, so consecutive commands are race-free; `list_targets` always shows the last painted frame.
 - **Verify, don't assume**: `text` reads the buffer back, `state` gives cursor/selection/scroll/focus, `app` gives note/tab/search/dialog open. `invariants` fails and lists what is wrong with the editor's state or the frames since the last time.
 - **Dialogs**: inputs and footer buttons are named (`rename-input`, `confirm-rename`, ...); alert dialogs (delete) take `key enter` / `key escape`; popup menus take the keyboard.

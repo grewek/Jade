@@ -39,13 +39,22 @@ relative to its top-left, \"ink\" is anything unlike the region's background)
   capture TARGET [--rect X,Y,W,H] [--scale S] [--out FILE.png]
                                 a PNG of the element (S in 0..1 shrinks it)
 
-act (WHERE is a target name like note-Big, or x,y)
+act (WHERE is a target name like note-Big, or x,y; a name means the centre of the
+element's visible part, whatever is drawn there)
+Each input prints what happened to it: who had the focus before -> after, which
+named element the pointer reached, whether it was consumed (yes, no, or unknown
+where a widget does not say) and the text revision (EDITOR/EDITS; each open note
+has its own editor) before -> after.
   click WHERE [--right|--middle] [--double|--triple] [--shift --ctrl --alt --meta]
   move WHERE [--held] | down WHERE | up WHERE   (--held: left button down during the move)
   drag WHERE DX [DY] [STEPS]    press at WHERE, move by DX,DY px in STEPS held moves (default 8), release
   scroll WHERE DY [DX]          negative DY scrolls down
   type TEXT...                  \\n and \\t are Enter and Tab
   key CHORD                     enter, escape, backspace, ctrl+a, shift+left, ...
+  focus                         give the open note's editor the keyboard focus (no
+                                click; the caret stays)
+  clipboard TEXT...             put TEXT on the clipboard (\\n and \\t as in type)
+  resize WxH                    resize the window, in logical px
   quit                          close the app (flushes the open note)
 
 session
@@ -166,6 +175,9 @@ pub(crate) fn parse_action(words: &[String]) -> Result<Action, String> {
             what: Query::WindowSize,
         }),
         "quit" => send(Command::Quit),
+        "focus" => send(Command::FocusEditor),
+        "clipboard" => clipboard_command(rest),
+        "resize" => resize_command(&pos),
         "script" => Ok(Action::Script),
         "fuzz" => crate::fuzz::parse_args(rest).map(Action::Fuzz),
         "frames" => {
@@ -231,6 +243,27 @@ fn type_command(words: &[String]) -> Result<Action, String> {
     }
     Ok(Action::Send(Command::Type {
         text: unescape(&words.join(" ")),
+    }))
+}
+
+fn clipboard_command(words: &[String]) -> Result<Action, String> {
+    if words.is_empty() {
+        return Err("clipboard needs some text".into());
+    }
+    Ok(Action::Send(Command::SetClipboard {
+        text: unescape(&words.join(" ")),
+    }))
+}
+
+fn resize_command(pos: &[&str]) -> Result<Action, String> {
+    let bad = || "resize needs WxH, like 900x600".to_owned();
+    let [size] = pos else {
+        return Err(bad());
+    };
+    let (width, height) = size.split_once('x').ok_or_else(bad)?;
+    Ok(Action::Send(Command::Resize {
+        width: width.parse().map_err(|_| bad())?,
+        height: height.parse().map_err(|_| bad())?,
     }))
 }
 

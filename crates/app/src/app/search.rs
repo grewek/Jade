@@ -106,6 +106,8 @@ impl JadeApp {
     /// query, by title or content substring (via `Vault::search`).
     pub(super) fn render_search_panel(&mut self, cx: &mut Context<Self>) -> AnyElement {
         self.search.refresh(&self.vault, cx);
+        let focus = self.search.input().read(cx).focus_handle(cx);
+        crate::debug_server::targets::name_focus("search-input", &focus);
         let mut panel = div().flex().flex_col().flex_1().min_h_0().gap_1().child(
             Input::new(self.search.input())
                 .id("search-input")

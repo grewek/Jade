@@ -224,6 +224,7 @@ pub(in crate::text_editor) fn render_editor(
     let (total_height, cursor_top, cursor_height) = measure_document(&layout, cursor, line_height);
     let render_us = crate::debug_server::frames::micros_since(render_start);
 
+    crate::debug_server::targets::name_focus("editor", &focus_handle);
     let editor_div = div()
         .id("editor")
         .test_support()
@@ -253,7 +254,11 @@ pub(in crate::text_editor) fn render_editor(
             Op::Align(Align::Center)
         ))
         .on_action(table_action!(cx, TableAlignRight, Op::Align(Align::Right)))
-        .on_key_down(cx.listener(Editor::handle_key_down))
+        .on_key_down(cx.listener(|editor, event, window, cx| {
+            if editor.handle_key_down(event, window, cx) {
+                crate::debug_server::claim::input();
+            }
+        }))
         .child(
             canvas(
                 move |_, _, _| {},

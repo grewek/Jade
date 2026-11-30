@@ -9,10 +9,10 @@
 use std::sync::Mutex;
 
 use gpui_kit::{
-    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
-    Pixels, SharedString, Window,
+    App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, HitboxBehavior, HitboxId,
+    InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, Window,
 };
-use jade_debug_protocol::{Point, Rect, Target};
+use jade_debug_protocol::{Point, Rect, Target, UNNAMED_FOCUS};
 
 /// More than this many named elements in one frame are dropped.
 const MAX_TARGETS: usize = 512;
@@ -22,9 +22,13 @@ struct Entry {
     bounds: Bounds<Pixels>,
     /// `bounds` clipped by the ancestors' content mask; empty when hidden.
     visible: Bounds<Pixels>,
+    /// Tells what a pointer reaches, which bounds alone cannot: a dialog or a
+    /// menu may lie on top.
+    hitbox: Option<HitboxId>,
 }
 
 static REGISTRY: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+static FOCUSABLE: Mutex<Vec<(&'static str, FocusHandle)>> = Mutex::new(Vec::new());
 
 /// Forgets the previous frame's elements (keeping the allocation).
 pub(crate) fn begin_frame() {
@@ -34,9 +38,46 @@ pub(crate) fn begin_frame() {
     if let Ok(mut registry) = REGISTRY.lock() {
         registry.clear();
     }
+    if let Ok(mut focusable) = FOCUSABLE.lock() {
+        focusable.clear();
+    }
 }
 
-fn record(name: &SharedString, bounds: Bounds<Pixels>, window: &Window) {
+/// Names what has the focus while `handle` does, for input replies. Call it
+/// every frame the element is built.
+pub(crate) fn name_focus(name: &'static str, handle: &FocusHandle) {
+    if !super::enabled() {
+        return;
+    }
+    if let Ok(mut focusable) = FOCUSABLE.lock()
+        && focusable.len() < MAX_TARGETS
+    {
+        focusable.push((name, handle.clone()));
+    }
+}
+
+/// The name of what has the focus, [`UNNAMED_FOCUS`] if it has none.
+pub(super) fn focused_name(window: &Window, cx: &App) -> Option<String> {
+    let focused = window.focused(cx)?;
+    let focusable = FOCUSABLE.lock().ok()?;
+    let name = focusable.iter().find(|(_, handle)| *handle == focused);
+    Some(name.map_or(UNNAMED_FOCUS, |(name, _)| name).to_owned())
+}
+
+/// The innermost named element the pointer reaches, valid right after a mouse
+/// event was dispatched. Children are recorded after their parents.
+pub(super) fn hovered(window: &Window) -> Option<String> {
+    let registry = REGISTRY.lock().ok()?;
+    registry
+        .iter()
+        .rev()
+        .find(|e| e.hitbox.is_some_and(|hitbox| hitbox.is_hovered(window)))
+        .map(|e| e.name.to_string())
+}
+
+fn record(name: &SharedString, bounds: Bounds<Pixels>, window: &mut Window) {
+    // `Normal` blocks nothing, so input behaves as without it.
+    let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal).id;
     let visible = bounds.intersect(&window.content_mask().bounds);
     let Ok(mut registry) = REGISTRY.lock() else {
         return;
@@ -46,6 +87,7 @@ fn record(name: &SharedString, bounds: Bounds<Pixels>, window: &Window) {
             name: name.clone(),
             bounds,
             visible,
+            hitbox: Some(hitbox),
         });
     }
 }
@@ -225,6 +267,7 @@ mod tests {
             name: name.into(),
             bounds,
             visible,
+            hitbox: None,
         }
     }
 

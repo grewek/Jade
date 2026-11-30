@@ -18,8 +18,6 @@ const TRAIL: usize = 8;
 /// What the first frame after opening a note or a resize may take
 /// (`SPEC.md`'s two exceptions to the frame budget).
 const FIRST_FRAME_BUDGET_US: u32 = 33_000;
-/// What typing answers when no text field has the focus.
-const NOT_CONSUMED: &str = "nothing consumed the typed text";
 const DRAG_STEPS: u8 = 6;
 
 /// Why a run stopped before its last step.
@@ -67,10 +65,6 @@ fn key(chord: &str) -> Command {
     Command::Key { key, modifiers }
 }
 
-fn only_enter_and_tab(text: &str) -> bool {
-    text.chars().all(|c| c == '\n' || c == '\t')
-}
-
 /// The window point at `spot` of `pane`.
 fn point_in(pane: &Target, spot: Spot) -> Point {
     Point {
@@ -115,7 +109,7 @@ impl Run<'_> {
     /// Sends a command that has to succeed.
     fn send(&mut self, command: Command) -> Result<(), Stop> {
         match self.app.call(command.clone())? {
-            Answer::Ok => Ok(()),
+            Answer::Ok | Answer::Input(_) => Ok(()),
             other => Err(Stop::Broken(format!("{command:?} answered {other:?}"))),
         }
     }
@@ -170,8 +164,8 @@ impl Run<'_> {
         }
     }
 
-    /// Checked, because `Key` succeeds even when nothing takes the key: steps
-    /// without the focus would be lost unnoticed.
+    /// Checked, because a key nothing takes is no error: steps without the
+    /// focus would be lost unnoticed.
     fn focus_editor(&mut self) -> Result<(), Stop> {
         self.send(Command::FocusEditor)?;
         if self.editor_focused()? {
@@ -191,29 +185,12 @@ impl Run<'_> {
         }
     }
 
-    fn type_text(&mut self, text: &str) -> Result<(), Stop> {
-        let command = Command::Type {
-            text: text.to_owned(),
-        };
-        match self.app.call(command.clone())? {
-            Answer::Ok => Ok(()),
-            // The editor takes Enter and Tab without reporting them as used,
-            // so a text of only these is answered as if nothing took it.
-            Answer::Error { message }
-                if message.starts_with(NOT_CONSUMED) && only_enter_and_tab(text) =>
-            {
-                Ok(())
-            }
-            other => Err(Stop::Broken(format!("{command:?} answered {other:?}"))),
-        }
-    }
-
     fn perform(&mut self, step: &Step) -> Result<(), Stop> {
         if matches!(step, Step::Type(_) | Step::Paste(_) | Step::Key(_)) {
             self.keep_focus()?;
         }
         match step {
-            Step::Type(text) => self.type_text(text),
+            Step::Type(text) => self.send(Command::Type { text: text.clone() }),
             Step::Paste(text) => {
                 self.send(Command::SetClipboard { text: text.clone() })?;
                 self.send(key("ctrl-v"))
@@ -382,12 +359,6 @@ mod tests {
         expect("left", "left", false, false);
         expect("ctrl-shift-left", "left", true, true);
         expect("ctrl-/", "/", true, false);
-    }
-
-    #[test]
-    fn text_of_only_enter_and_tab_is_told_apart() {
-        assert!(only_enter_and_tab("\n\t\n"));
-        assert!(!only_enter_and_tab("\na"));
     }
 
     #[test]

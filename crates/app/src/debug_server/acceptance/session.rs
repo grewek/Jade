@@ -183,7 +183,7 @@ impl Session {
 
     fn input(&mut self, command: Command) -> Result<(), String> {
         match self.command(command) {
-            Answer::Ok => {
+            Answer::Ok | Answer::Input(_) => {
                 self.draw();
                 Ok(())
             }

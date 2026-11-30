@@ -7,6 +7,15 @@ use std::time::{Duration, Instant};
 
 use jade_debug_protocol::{Answer, Command, Message, ReqId, Request, decode_line, encode_line};
 
+/// `Ok` for a delivered input, for tests that only care that it was; what the
+/// report says is covered by `report_tests`.
+pub(crate) fn without_report(answer: Answer) -> Answer {
+    match answer {
+        Answer::Input(_) => Answer::Ok,
+        other => other,
+    }
+}
+
 /// Starts a server on a fresh socket. Tests run with `--test-threads=1`.
 pub(crate) fn start_test_server() -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!(

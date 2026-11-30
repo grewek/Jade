@@ -8,9 +8,11 @@ use gpui_kit::*;
 
 mod code_spans;
 mod column_edit;
+mod keymap;
 pub(super) use column_edit::ColumnMenu;
 #[cfg(test)]
 pub(super) use column_edit::is_hidden_line;
+pub use keymap::*;
 mod table_edit;
 
 use super::EditorBuffer;
@@ -161,6 +163,8 @@ pub struct Editor {
     /// `None` (tests, a note not in a vault) leaves image blocks at their
     /// placeholder height.
     image_context: Option<Arc<(PathBuf, String)>>,
+    /// See [`Editor::revision`].
+    revision: u64,
 }
 
 impl Editor {
@@ -195,6 +199,7 @@ impl Editor {
             float_spots: Rc::new(RefCell::new(Vec::new())),
             column_drag: None,
             image_context: None,
+            revision: 0,
         }
     }
 
@@ -487,6 +492,12 @@ impl Editor {
         self.doc_stats.chars()
     }
 
+    /// Counts this editor's edits of the text.
+    #[cfg_attr(not(any(test, feature = "debug-socket")), expect(dead_code))]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     pub fn buffer(&self) -> &EditorBuffer {
         &self.buffer
     }
@@ -529,6 +540,7 @@ impl Editor {
     ) {
         // These name table rows and columns, which the edit may have removed.
         (self.table_hover, self.table_drag) = (None, None);
+        self.revision += 1;
         let text = self.buffer.text();
         let patch = self.document_cache.borrow_mut().record_edit(text, edit);
         match &patch {
@@ -576,6 +588,8 @@ impl Editor {
         self.notify_changed(cx);
     }
 
+    /// Returns whether the key is one of its own.
+    ///
     /// Navigation/editing keys only (arrows, Home/End, Backspace/Delete,
     /// Enter, Ctrl/Cmd+A/C/X/V/Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Left/Right for
     /// word-wise movement/selection) — plain character typing goes through
@@ -601,7 +615,7 @@ impl Editor {
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let keystroke = &event.keystroke;
         let shift = keystroke.modifiers.shift;
         let command = keystroke.modifiers.control || keystroke.modifiers.platform;
@@ -612,20 +626,20 @@ impl Editor {
                     if !self.toggle_raw_table(cx) {
                         self.toggle_raw_region(cx);
                     }
-                    return;
+                    return true;
                 }
                 "a" => {
                     if !self.select_cell() {
                         self.buffer.select_all();
                     }
                     cx.notify();
-                    return;
+                    return true;
                 }
                 "c" => {
                     if let Some(text) = self.buffer.copy() {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
                     }
-                    return;
+                    return true;
                 }
                 "x" => {
                     if let Some(edit) = edit_for_deletion(self.buffer.selection())
@@ -634,7 +648,7 @@ impl Editor {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
                         self.record_edit(edit, window, cx);
                     }
-                    return;
+                    return true;
                 }
                 "v" => {
                     if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
@@ -644,16 +658,16 @@ impl Editor {
                         });
                         if let Some((range, text)) = self.cell_input(old_range.clone(), &text) {
                             self.replace_in_buffer(range, &text, window, cx);
-                            return;
+                            return true;
                         }
                         if self.insert_in_bare_column(old_range.clone(), &text, window, cx) {
-                            return;
+                            return true;
                         }
                         let edit = edit_for_insertion(old_range, text.len());
                         self.buffer.insert(&text);
                         self.record_edit(edit, window, cx);
                     }
-                    return;
+                    return true;
                 }
                 "z" => {
                     let edit = if shift {
@@ -667,26 +681,26 @@ impl Editor {
                         // a region.
                         self.skip_hidden_lines(true, false);
                     }
-                    return;
+                    return true;
                 }
                 "left" => {
                     self.buffer.move_word_left(shift);
                     self.skip_hidden_lines(false, shift);
                     cx.notify();
-                    return;
+                    return true;
                 }
                 "right" => {
                     self.buffer.move_word_right(shift);
                     self.skip_hidden_lines(true, shift);
                     cx.notify();
-                    return;
+                    return true;
                 }
                 _ => {}
             }
         }
 
         if !command && self.table_key(keystroke.key.as_str(), shift, window, cx) {
-            return;
+            return true;
         }
 
         match keystroke.key.as_str() {
@@ -733,7 +747,7 @@ impl Editor {
             // needed.
             "backspace" => {
                 if self.buffer.selection().is_none() && self.at_region_edge(true) {
-                    return;
+                    return true;
                 }
                 if let Some(edit) = edit_for_deletion(self.buffer.selection()) {
                     self.buffer.delete_backward();
@@ -759,7 +773,7 @@ impl Editor {
             // end has to come from the byte-length delta instead.
             "delete" => {
                 if self.buffer.selection().is_none() && self.at_region_edge(false) {
-                    return;
+                    return true;
                 }
                 if let Some(edit) = edit_for_deletion(self.buffer.selection()) {
                     self.buffer.delete_forward();
@@ -793,8 +807,9 @@ impl Editor {
                     self.record_edit(edit, window, cx);
                 }
             }
-            _ => {}
+            _ => return false,
         }
+        true
     }
 
     /// Inserts a literal tab character. Not handled inside `handle_key_down`
@@ -840,44 +855,6 @@ impl Editor {
     ) {
         self.tab_in_table(true, window, cx);
     }
-}
-
-actions!(
-    text_editor,
-    [
-        InsertTab,
-        BackTab,
-        TableRowAbove,
-        TableRowBelow,
-        TableColumnLeft,
-        TableColumnRight,
-        TableDeleteRow,
-        TableDeleteColumn,
-        TableAlignLeft,
-        TableAlignCenter,
-        TableAlignRight
-    ]
-);
-
-/// The editor's key bindings, all in the `TextEditor` context. Tab and
-/// Shift+Tab must out-rank the global focus-next binding (see
-/// [`Editor::handle_insert_tab`]); the table chords are Alt+Shift so that
-/// nothing else uses them, and are given back (propagated) outside a table.
-pub fn key_bindings() -> Vec<KeyBinding> {
-    let context = Some("TextEditor");
-    vec![
-        KeyBinding::new("tab", InsertTab, context),
-        KeyBinding::new("shift-tab", BackTab, context),
-        KeyBinding::new("alt-shift-up", TableRowAbove, context),
-        KeyBinding::new("alt-shift-down", TableRowBelow, context),
-        KeyBinding::new("alt-shift-left", TableColumnLeft, context),
-        KeyBinding::new("alt-shift-right", TableColumnRight, context),
-        KeyBinding::new("alt-shift-backspace", TableDeleteRow, context),
-        KeyBinding::new("alt-shift-delete", TableDeleteColumn, context),
-        KeyBinding::new("alt-shift-l", TableAlignLeft, context),
-        KeyBinding::new("alt-shift-c", TableAlignCenter, context),
-        KeyBinding::new("alt-shift-r", TableAlignRight, context),
-    ]
 }
 
 impl EventEmitter<EditorEvent> for Editor {}

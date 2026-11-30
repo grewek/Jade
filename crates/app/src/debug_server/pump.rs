@@ -152,9 +152,14 @@ fn run(job: Job, app: &WeakEntity<JadeApp>, cx: &mut App) {
     let answer = commands::execute(command, app, cx);
     let window = cx.windows().into_iter().next();
     match window {
-        Some(window) if wait_for_paint && answer == Answer::Ok => {
-            let finish = move |_: &mut gpui_kit::Window, _: &mut App| {
-                reply.send(Answer::Ok);
+        Some(window) if wait_for_paint && matches!(answer, Answer::Ok | Answer::Input(_)) => {
+            let app = app.clone();
+            let finish = move |window: &mut gpui_kit::Window, cx: &mut App| {
+                let mut answer = answer;
+                if let (Answer::Input(report), Some(app)) = (&mut answer, app.upgrade()) {
+                    super::report::settle(report, app.read(cx), window, cx);
+                }
+                reply.send(answer);
                 let _ = done.send(());
             };
             let hopped = window.update(cx, |_, window, _| {
