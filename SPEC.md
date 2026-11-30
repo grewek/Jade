@@ -170,6 +170,7 @@ Right column.
 | B-COL-4 | **Columns only at top level** (§3.1). A `<jade-columns>` or `<jade-aside>` line inside a column is text. |
 | B-COL-5 | `<jade-column>` is valid only as a direct child of `<jade-columns>`, and `<jade-float>` only as the first child of `<jade-aside>`. Anywhere else these lines are text. |
 | B-COL-6 | **Every column has at least one caret position**, also when empty: its first blank line, else a virtual empty line (V-1). |
+| B-COL-7 | **A region too narrow for its ratio is shown stacked**: when a column would be narrower than 160 px (after 24 px gaps), the columns are shown one below another at full width, in order. Nothing is written; the region goes back to side by side when the width allows. |
 
 ### 3.12 Asides (floats)
 
@@ -197,6 +198,7 @@ Text that flows beside the table and continues below it at full width.
 | B-ASIDE-4 | **One float per aside.** Several floats are several asides, one after another. |
 | B-ASIDE-5 | Asides only at top level, like columns (B-COL-4). |
 | B-ASIDE-6 | **The float and the flowing text each have at least one caret position**, also when empty (B-COL-6). |
+| B-ASIDE-7 | **The flowing text keeps at least 560 px beside its float**: the float shrinks for it. When the float would then be narrower than 120 px, or the text narrower than 160 px, the aside is shown stacked: float first, then the text, at full width. Nothing is written. |
 
 ## 4. Container tags
 
@@ -337,6 +339,30 @@ Offered in the right-click menu, by where the caret is. They are the user's edit
 | L-13 | **The caret stays with its text**: it ends at the same character of the same content, now inside or outside the container. |
 | L-14 | **Undo restores the caret** to where it was before the command. |
 | L-15 | Not offered where the nesting table (§3.1) forbids the result. |
+
+### 10.3 Controls that write
+
+Controls drawn in the note that a click or a drag acts on, shown while the pointer is over their block. They are the user's edits, and each writes only what its row says. A drag is written once, on release.
+
+| ID | Control | Action | Writes |
+|---|---|---|---|
+| C-1 | the box of a task item | click | `[ ]` becomes `[x]`; `[x]` or `[X]` becomes `[ ]`. Nothing else. |
+| C-2 | table: `+` on a column boundary, including the left and right edge | click | an empty column at that boundary, in every row; its delimiter cell is `---` (no alignment) |
+| C-3 | table: `+` on a row boundary below the header | click | an empty row at that boundary; none is offered above the header |
+| C-4 | table: the grip above a column | drag to a column boundary, release | the column moves there in every row, delimiter included, so its alignment moves with it |
+| C-5 | table: the grip left of a body row (the header has none) | drag to a row boundary below the header, release | the row moves there |
+| C-6 | columns region: `+` above its right end, while it has 2–3 columns | click | as **Add column** (L-5) |
+| C-7 | columns region: `×` beside it | click | as **Unwrap columns** (L-6) |
+| C-8 | a divider grip of a columns region or an aside | drag, release | as **Resize** (L-10, L-11) |
+| C-9 | a region shown stacked (B-COL-7, B-ASIDE-7): the button in its first line, offered only when the result fits | click | equal shares in `ratio` for columns; `width="40%"` for each float of an aside |
+
+| ID | Rule for every control |
+|---|---|
+| C-10 | **One undo step**, which never merges with typing before it. |
+| C-11 | **A drop on the place it came from writes nothing.** |
+| C-12 | **An edit during a drag cancels it**: the release writes nothing. This includes an edit that removes the dragged row, column or region. |
+| C-13 | **The caret stays with its text** (L-13) and **undo restores it** (L-14), with one exception: after `+` in a table (C-2, C-3), the caret goes to the new cell (the first cell of a new row, the header cell of a new column). |
+| C-14 | **A click on a control does not take the focus** from where it is. |
 
 ## 11. Limits
 
