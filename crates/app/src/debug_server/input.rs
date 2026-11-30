@@ -37,6 +37,8 @@ pub(super) struct Effect {
     pub receiver: Option<String>,
     /// Something stopped or claimed one of the command's events.
     pub taken: bool,
+    /// See [`claim::unchanged`].
+    pub unchanged: Option<&'static str>,
 }
 
 pub(super) fn apply(
@@ -44,15 +46,18 @@ pub(super) fn apply(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Effect, String> {
-    // A claim left by real input would count for this command.
+    // A claim or reason left by real input would count for this command.
     claim::take();
+    claim::take_reason();
     let mut injector = Injector {
         window,
         cx,
         effect: Effect::default(),
     };
     injector.run(command)?;
-    Ok(injector.effect)
+    let mut effect = injector.effect;
+    effect.unchanged = claim::take_reason();
+    Ok(effect)
 }
 
 fn to_modifiers(m: proto::Modifiers) -> Modifiers {

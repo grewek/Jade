@@ -389,3 +389,110 @@ fn a_dragged_table_grip_claims_its_moves_and_release(cx: &mut TestAppContext) {
     assert_eq!(report.consumed, Consumed::Yes, "release");
     assert_ne!(report.revision, report.revision_after, "the rows swapped");
 }
+
+fn chord(name: &str, ctrl: bool, shift: bool) -> Command {
+    Command::Key {
+        key: name.into(),
+        modifiers: Modifiers {
+            ctrl,
+            shift,
+            ..Default::default()
+        },
+    }
+}
+
+/// Presses each key in turn; each must leave the text alone and say why.
+fn expect_reasons(app: &mut App, cx: &mut TestAppContext, keys: &[(Command, &str)]) {
+    for (command, reason) in keys {
+        let report = app.input(cx, command.clone());
+        assert_eq!(report.unchanged.as_deref(), Some(*reason), "{command:?}");
+        assert_eq!(report.revision, report.revision_after, "{command:?}");
+        assert_eq!(report.consumed, Consumed::Yes, "{command:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn an_edit_key_with_nothing_to_do_says_why(cx: &mut TestAppContext) {
+    let mut app = open(cx, "text");
+    app.focus_editor(cx);
+    expect_reasons(
+        &mut app,
+        cx,
+        &[
+            (key("backspace"), "at the start of the note"),
+            (chord("x", true, false), "nothing is selected"),
+            (chord("v", true, false), "the clipboard has no text"),
+            (chord("z", true, false), "nothing to undo"),
+            (chord("z", true, true), "nothing to redo"),
+            (
+                chord("tab", false, true),
+                "shift-tab does nothing outside a table",
+            ),
+        ],
+    );
+    app.input(cx, key("end"));
+    expect_reasons(&mut app, cx, &[(key("delete"), "at the end of the note")]);
+    // A key that does edit gives none, whatever the one before it said.
+    let report = app.input(cx, key("backspace"));
+    assert_eq!(report.unchanged, None);
+    assert_ne!(report.revision, report.revision_after);
+}
+
+#[gpui_kit::test]
+fn a_key_that_only_moves_between_table_cells_says_so(cx: &mut TestAppContext) {
+    let mut app = open(cx, "| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |");
+    app.focus_editor(cx);
+    app.input(cx, key("home"));
+    expect_reasons(
+        &mut app,
+        cx,
+        &[
+            (key("backspace"), "at the edge of a table cell"),
+            (
+                chord("tab", false, true),
+                "already in the table's first cell",
+            ),
+            (key("tab"), "tab moved to another table cell"),
+            (key("enter"), "enter moved to the next table row"),
+        ],
+    );
+    // Typed Enter that only moves is no lost text.
+    let report = app.input(cx, Command::Type { text: "\n".into() });
+    assert_eq!(
+        report.unchanged.as_deref(),
+        Some("enter moved to the next table row")
+    );
+}
+
+#[gpui_kit::test]
+fn a_key_stopped_at_a_column_edge_says_so(cx: &mut TestAppContext) {
+    let mut app = open(cx, COLUMNS);
+    app.focus_editor(cx);
+    // From "before" down to the first column's text, then to its start.
+    for _ in 0..4 {
+        app.input(cx, key("down"));
+    }
+    app.input(cx, key("home"));
+    expect_reasons(
+        &mut app,
+        cx,
+        &[(key("backspace"), "at the edge of a column region")],
+    );
+}
+
+#[gpui_kit::test]
+fn a_scroll_that_cannot_move_the_note_says_which_end_it_is_at(cx: &mut TestAppContext) {
+    let mut app = open(cx, "short");
+    for (dy, end) in [(50., "already at the top"), (-50., "already at the bottom")] {
+        let report = app.input(
+            cx,
+            Command::Scroll {
+                at: Location::Target("editor-pane".into()),
+                dx: 0.,
+                dy,
+                modifiers: Modifiers::default(),
+            },
+        );
+        assert_eq!(report.unchanged.as_deref(), Some(end));
+    }
+}

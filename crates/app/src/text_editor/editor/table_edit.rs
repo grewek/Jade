@@ -333,6 +333,7 @@ impl Editor {
     ) -> bool {
         let cursor = self.buffer.cursor();
         if cursor == if forward { cell.hi } else { cell.lo } {
+            crate::debug_server::claim::unchanged("at the edge of a table cell");
             return true;
         }
         let text = self.buffer.text();
@@ -388,6 +389,11 @@ impl Editor {
         true
     }
 
+    fn is_first_cell(&self, cell: &Cell) -> bool {
+        let doc = self.document_cache.borrow();
+        cell.column == 0 && row_before(&doc.tables()[cell.table], cell.line).is_none()
+    }
+
     /// Tab and Shift+Tab. Tab in the last cell adds a row. `false` outside a table.
     pub(super) fn tab_in_table(
         &mut self,
@@ -398,8 +404,12 @@ impl Editor {
         let Some(cell) = self.editing_cell() else {
             return false;
         };
-        if !self.move_to_neighbour(&cell, !backwards, true) && !backwards {
+        if self.move_to_neighbour(&cell, !backwards, true) {
+            crate::debug_server::claim::unchanged("tab moved to another table cell");
+        } else if !backwards {
             self.append_row(&cell, 0, window, cx);
+        } else if self.is_first_cell(&cell) {
+            crate::debug_server::claim::unchanged("already in the table's first cell");
         }
         cx.notify();
         true
@@ -513,6 +523,7 @@ impl Editor {
         if let Some(line) = next {
             if let Some(target) = self.cell_at_line(line, cell.column) {
                 self.buffer.set_cursor(target.lo, false);
+                crate::debug_server::claim::unchanged("enter moved to the next table row");
             }
             return;
         }

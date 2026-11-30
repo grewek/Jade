@@ -4,15 +4,19 @@ use std::collections::VecDeque;
 use std::path::Path;
 
 use jade_debug_protocol::{
-    Answer, AppState, Button, Command, FRAME_BUDGET_US, FrameSample, Location, Modifiers, Point,
-    Query, Target,
+    Answer, AppState, Button, Command, FRAME_BUDGET_US, FrameSample, InputReport, Location,
+    Modifiers, Point, Query, Target,
 };
 
 use super::actions::{self, Spot, Step};
 use super::app::{App, Gone, NOTE};
+use super::effects;
 use super::findings::{Findings, Kind, Seen};
 use super::rng::Rng;
+use crate::render::input_text;
 
+/// How the app's error for typed text that reached nothing starts.
+const TEXT_LOST: &str = "nothing consumed the typed text";
 /// Steps shown with a finding.
 const TRAIL: usize = 8;
 /// What the first frame after opening a note or a resize may take
@@ -37,7 +41,10 @@ struct Run<'a> {
     app: App,
     seed: u64,
     step: u32,
+    /// The last steps, each with what it came to and what the fuzzer did
+    /// after it, one line each.
     trail: VecDeque<String>,
+    trace: bool,
     last_frame: u64,
     /// The next frame is the first after opening or resizing.
     first_frame_next: bool,
@@ -106,10 +113,38 @@ impl Run<'_> {
         }
     }
 
+    /// Adds a line to the step being taken.
+    fn note_down(&mut self, line: &str) {
+        if self.trace {
+            eprintln!("seed {} step {}:   {line}", self.seed, self.step);
+        }
+        if let Some(entry) = self.trail.back_mut() {
+            entry.push_str("\n        ");
+            entry.push_str(line);
+        }
+    }
+
     /// Sends a command that has to succeed.
     fn send(&mut self, command: Command) -> Result<(), Stop> {
         match self.app.call(command.clone())? {
-            Answer::Ok | Answer::Input(_) => Ok(()),
+            Answer::Ok => Ok(()),
+            other => Err(Stop::Broken(format!("{command:?} answered {other:?}"))),
+        }
+    }
+
+    /// Sends an input and notes down what it came to. `None` for typed text
+    /// that reached nothing, which is a finding already.
+    fn input(&mut self, command: Command) -> Result<Option<InputReport>, Stop> {
+        match self.app.call(command.clone())? {
+            Answer::Input(report) => {
+                self.note_down(&input_text(&report));
+                Ok(Some(report))
+            }
+            Answer::Error { message } if message.starts_with(TEXT_LOST) => {
+                self.note_down(&message);
+                self.record(Kind::Effect, TEXT_LOST);
+                Ok(None)
+            }
             other => Err(Stop::Broken(format!("{command:?} answered {other:?}"))),
         }
     }
@@ -133,22 +168,33 @@ impl Run<'_> {
         }
     }
 
-    /// Closes dialogs and reopens the note, should a step have left it.
+    /// Checks that the focus is still in the editor, and brings the fuzzer
+    /// back to the note should the step have left it. Only leaving the note or
+    /// opening a dialog may take the focus.
     fn return_to_the_note(&mut self) -> Result<(), Stop> {
         let mut state = self.app_state()?;
+        let left = state.dialog_open || state.note.as_deref() != Some(NOTE);
         if state.dialog_open {
-            self.send(key("escape"))?;
+            self.note_down("fuzzer: close the dialog");
+            self.input(key("escape"))?;
             state = self.app_state()?;
         }
         if state.note.as_deref() != Some(NOTE) || state.dialog_open {
-            self.open_note()?;
+            return self.open_note();
+        }
+        if !self.editor_focused()? {
+            if !left {
+                self.record(Kind::Focus, "the editor lost the focus");
+            }
+            self.focus_editor()?;
         }
         Ok(())
     }
 
     fn open_note(&mut self) -> Result<(), Stop> {
         let note = Location::Target(format!("note-{NOTE}"));
-        self.send(click(note, 1, Modifiers::default()))?;
+        self.note_down("fuzzer: open the note");
+        self.input(click(note, 1, Modifiers::default()))?;
         self.focus_editor()?;
         self.first_frame_next = true;
         Ok(())
@@ -167,6 +213,7 @@ impl Run<'_> {
     /// Checked, because a key nothing takes is no error: steps without the
     /// focus would be lost unnoticed.
     fn focus_editor(&mut self) -> Result<(), Stop> {
+        self.note_down("fuzzer: focus the editor");
         self.send(Command::FocusEditor)?;
         if self.editor_focused()? {
             Ok(())
@@ -175,39 +222,27 @@ impl Run<'_> {
         }
     }
 
-    /// Gives the editor the focus back if an earlier click took it, so that
-    /// keys keep reaching it.
-    fn keep_focus(&mut self) -> Result<(), Stop> {
-        if self.editor_focused()? {
-            Ok(())
-        } else {
-            self.focus_editor()
-        }
-    }
-
-    fn perform(&mut self, step: &Step) -> Result<(), Stop> {
-        if matches!(step, Step::Type(_) | Step::Paste(_) | Step::Key(_)) {
-            self.keep_focus()?;
-        }
+    /// Takes `step`; the reply to its input, if it sends one.
+    fn perform(&mut self, step: &Step) -> Result<Option<InputReport>, Stop> {
         match step {
-            Step::Type(text) => self.send(Command::Type { text: text.clone() }),
+            Step::Type(text) => self.input(Command::Type { text: text.clone() }),
             Step::Paste(text) => {
                 self.send(Command::SetClipboard { text: text.clone() })?;
-                self.send(key("ctrl-v"))
+                self.input(key("ctrl-v"))
             }
-            Step::Key(chord) => self.send(key(chord)),
+            Step::Key(chord) => self.input(key(chord)),
             Step::Click {
                 at,
                 count,
                 modifiers,
             } => {
                 let at = Location::Point(point_in(&self.pane()?, *at));
-                self.send(click(at, *count, *modifiers))
+                self.input(click(at, *count, *modifiers))
             }
             Step::Drag { from, to } => {
                 let pane = self.pane()?;
                 let (from, to) = (point_in(&pane, *from), point_in(&pane, *to));
-                self.send(Command::Drag {
+                self.input(Command::Drag {
                     from: Location::Point(from),
                     dx: to.x - from.x,
                     dy: to.y - from.y,
@@ -216,19 +251,47 @@ impl Run<'_> {
                     modifiers: Modifiers::default(),
                 })
             }
-            Step::Scroll(dy) => self.send(Command::Scroll {
+            Step::Scroll(dy) => self.input(Command::Scroll {
                 at: Location::Target("editor-pane".into()),
                 dx: 0.,
                 dy: *dy as f32,
                 modifiers: Modifiers::default(),
             }),
             Step::Resize(width, height) => {
-                self.first_frame_next = true;
-                self.send(Command::Resize {
-                    width: *width as f32,
-                    height: *height as f32,
-                })
+                self.resize(*width as f32, *height as f32)?;
+                Ok(None)
             }
+        }
+    }
+
+    fn resize(&mut self, width: f32, height: f32) -> Result<(), Stop> {
+        self.first_frame_next = true;
+        self.send(Command::Resize { width, height })?;
+        let query = Command::Query {
+            what: Query::WindowSize,
+        };
+        match self.app.call(query)? {
+            Answer::WindowSize {
+                width: w,
+                height: h,
+            } => {
+                if (w, h) != (width, height) {
+                    self.note_down(&format!("the window is {w}x{h}"));
+                    self.record(Kind::Effect, "a resize did not give the window its size");
+                }
+                Ok(())
+            }
+            other => Err(Stop::Broken(format!("no window size: {other:?}"))),
+        }
+    }
+
+    /// What the reply says about whether `step` did what it has to.
+    fn judge(&mut self, step: &Step, report: &InputReport) {
+        if let Some(reason) = effects::excuse(step, report) {
+            self.findings.excuse(reason);
+        }
+        if let Some(fault) = effects::fault(step, report) {
+            self.record(Kind::Effect, &fault);
         }
     }
 
@@ -263,7 +326,7 @@ impl Run<'_> {
         }
     }
 
-    fn steps(&mut self, rng: &mut Rng, steps: u32, trace: bool) -> Result<(), Stop> {
+    fn steps(&mut self, rng: &mut Rng, steps: u32) -> Result<(), Stop> {
         self.open_note()?;
         self.check()?;
         for number in 1..=steps {
@@ -273,10 +336,12 @@ impl Run<'_> {
                 self.trail.pop_front();
             }
             self.trail.push_back(format!("{number}: {step}"));
-            if trace {
+            if self.trace {
                 eprintln!("seed {} step {number}: {step}", self.seed);
             }
-            self.perform(&step)?;
+            if let Some(report) = self.perform(&step)? {
+                self.judge(&step, &report);
+            }
             self.return_to_the_note()?;
             self.check()?;
         }
@@ -300,11 +365,12 @@ pub(super) fn run(
         seed,
         step: 0,
         trail: VecDeque::with_capacity(TRAIL),
+        trace,
         last_frame: 0,
         first_frame_next: true,
         findings,
     };
-    let gone = match run.steps(&mut rng, steps, trace) {
+    let gone = match run.steps(&mut rng, steps) {
         Ok(()) => {
             let Run {
                 app,

@@ -39,14 +39,14 @@ Coordinates are logical px relative to the element. Prefer `expect` once you kno
 
 ## Fuzzing
 
-`$J fuzz --seed 1 --runs 20 --steps 200` starts its own headless apps (build as above) sends random input and checks after every step. Each finding names the command that repeats it; `--trace` prints every step. Frame times count only for a `--release` app. `--bin target/debug/jade-app` also checks the debug assertions.
+`$J fuzz --seed 1 --runs 20 --steps 200` starts its own headless apps (build as above) sends random input and checks after every step. It reports a lost focus, a key or press nothing used, and an edit or scroll that did nothing without a reason. Each finding names the command that repeats it and lists its last steps with their replies; `--trace` prints every step. Frame times count only for a `--release` app. `--bin target/debug/jade-app` also checks the debug assertions.
 
 ## Rules that save time
 
 - **Never debug on the real vault.** Typing autosaves. `launch` copies by default; keep it that way.
 - **The window must be visible.** An occluded window gets no frames: input is unconfirmed (error after 3s), `paint`/`frames` stay silent. Ask the user to leave it in front; do not move their windows or take screenshots of their desktop.
 - **Use `focus` to give the editor the keyboard.** `click TARGET` aims at the centre of the target's visible part, so `click editor` hits whatever the note shows there (a checkbox toggles, a column divider keeps the focus).
-- **Read the reply to every input:** `consumed: yes|no|unknown`, `on <element>` for pointer input, `focus: before -> after`, `revision: before -> after` as `EDITOR/EDITS` (the second number counts edits, the first changes when another note is shown). Keys act on whatever has the focus, so check it before `backspace` or `enter`. `unknown` means a widget that does not say; check its effect. `type` errors if its text was lost.
+- **Read the reply to every input:** `consumed: yes|no|unknown`, `on <element>` for pointer input, `focus: before -> after`, `revision: before -> after` as `EDITOR/EDITS` (the second number counts edits, the first changes when another note is shown). Keys act on whatever has the focus, so check it before `backspace` or `enter`. `unknown` means a widget that does not say; check its effect. `unchanged: ...` is the editor saying why it left the text alone (`nothing to undo`, `at the edge of a table cell`). `type` errors if its text was lost and no reason was given.
 - `clipboard TEXT` then `key ctrl+v` pastes; `resize 900x600` resizes the window.
 - **Replies mean painted.** Input commands answer after the window painted their effect, so consecutive commands are race-free; `list_targets` always shows the last painted frame.
 - **Verify, don't assume**: `text` reads the buffer back, `state` gives cursor/selection/scroll/focus, `app` gives note/tab/search/dialog open. `invariants` fails and lists what is wrong with the editor's state or the frames since the last time.
