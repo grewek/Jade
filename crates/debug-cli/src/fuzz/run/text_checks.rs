@@ -1,11 +1,11 @@
-//! The checks that compare the note's text around a step: a step that is no
-//! edit does not write.
+//! The checks that read the note's text around a step: typed text arrives
+//! whole, and a step that is no edit does not write.
 
-use jade_debug_protocol::{Answer, Command, Query, TextState};
+use jade_debug_protocol::{Answer, Command, MAX_TEXT_BYTES, Query, TextState};
 
 use super::super::actions::Step;
 use super::super::findings::Kind;
-use super::super::{effects, writes};
+use super::super::{effects, typed, writes};
 use super::{Run, Stop};
 
 impl Run<'_> {
@@ -17,6 +17,66 @@ impl Run<'_> {
             Answer::TextState(state) => Ok(state),
             other => Err(Stop::Broken(format!("no text state: {other:?}"))),
         }
+    }
+
+    /// The whole note, which the app hands out in slices.
+    fn read_text(&mut self) -> Result<String, Stop> {
+        let mut text = String::new();
+        loop {
+            let command = Command::ReadEditorText {
+                start: text.len(),
+                len: MAX_TEXT_BYTES,
+            };
+            match self.app.call(command)? {
+                Answer::Text {
+                    start,
+                    text: slice,
+                    total_len,
+                } if start == text.len() && (!slice.is_empty() || start == total_len) => {
+                    text.push_str(&slice);
+                    if text.len() >= total_len {
+                        return Ok(text);
+                    }
+                }
+                other => return Err(Stop::Broken(format!("no text: {other:?}"))),
+            }
+        }
+    }
+
+    /// The text and caret `step` types into, where what it types has to arrive
+    /// whole; counts the `type` steps checked and left out.
+    pub(super) fn before_typing(&mut self, step: &Step) -> Result<Option<(String, usize)>, Stop> {
+        let Step::Type(typed) = step else {
+            return Ok(None);
+        };
+        if !(typed::is_literal(typed) && self.state.types_literally) {
+            self.findings.typed_skipped += 1;
+            return Ok(None);
+        }
+        self.findings.typed_checked += 1;
+        Ok(Some((self.read_text()?, self.state.cursor)))
+    }
+
+    pub(super) fn check_typed(
+        &mut self,
+        step: &Step,
+        before: Option<(String, usize)>,
+    ) -> Result<(), Stop> {
+        let (Step::Type(typed), Some((before, caret))) = (step, before) else {
+            return Ok(());
+        };
+        // Its `written_by` is lost, which an edit's may be.
+        let caret_after = self.text_state()?.cursor;
+        let after = self.read_text()?;
+        if let Some(fault) = typed::fault((&before, caret), typed, (&after, caret_after)) {
+            self.note_down(&format!(
+                "typed at byte {caret} of {}; now {} bytes, caret {caret_after}",
+                before.len(),
+                after.len()
+            ));
+            self.record(Kind::Typed, fault);
+        }
+        Ok(())
     }
 
     /// What the step just taken did to the text.
