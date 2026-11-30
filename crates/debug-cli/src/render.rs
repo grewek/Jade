@@ -86,6 +86,7 @@ pub(crate) fn answer_text(answer: &Answer) -> Result<String, String> {
         Answer::Targets { targets } => targets_table(targets),
         Answer::FrameTimes { frames } => frame_summary(frames),
         Answer::Invariants { problems, omitted } => return invariants_text(problems, *omitted),
+        Answer::TextState(state) => format!("{state:?}"),
         Answer::Text {
             text,
             start,

@@ -82,6 +82,9 @@ pub enum Query {
     Invariants,
     /// How the app was built.
     Build,
+    /// What the open note's text is, and which controls wrote it since the
+    /// last such query; see [`Answer::TextState`].
+    TextState,
 }
 
 /// Most problems one `Invariants` reply names; the rest are only counted.
@@ -462,6 +465,25 @@ pub struct InputReport {
     pub unchanged: Option<String>,
 }
 
+/// The open note's text, as far as a client needs to tell whether it changed.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TextState {
+    /// `None` with no note open, and then so is all below but `written_by`.
+    pub revision: Option<TextRevision>,
+    pub len: usize,
+    /// Over the whole text, so that a change which raised no revision shows.
+    /// Comparable within one run of the app only.
+    pub checksum: u64,
+    /// The pointer controls that wrote since the last query, one entry per
+    /// edit, e.g. "task checkbox". Keys and typed text name none. Reading
+    /// empties it.
+    pub written_by: Vec<String>,
+    pub cursor: usize,
+    /// The caret is in a plain paragraph, with no selection and no IME
+    /// composition: typed text goes in as it is.
+    pub types_literally: bool,
+}
+
 /// Longest slice `Command::ReadEditorText` returns.
 pub const MAX_TEXT_BYTES: usize = 16 * 1024;
 /// Frames the app remembers for `Query::FrameTimes`.
@@ -583,6 +605,8 @@ pub enum Answer {
         problems: Vec<String>,
         omitted: usize,
     },
+    /// Reply to `Query::TextState`.
+    TextState(TextState),
     /// Reply to `ReadEditorText`: `text` starts at byte `start`; `total_len`
     /// is the whole note, so `start + text.len() < total_len` means more.
     Text {

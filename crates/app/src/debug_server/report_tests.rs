@@ -11,6 +11,8 @@ use super::commands::execute;
 use crate::JadeApp;
 use crate::app::{DeleteNote, RenameNote};
 
+mod writes;
+
 /// Where the third line's checkbox and the first region's divider grip are
 /// drawn, from the editor's top left.
 const CHECKBOX: (f32, f32) = (8., 60.);

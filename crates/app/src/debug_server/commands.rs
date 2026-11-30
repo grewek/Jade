@@ -34,6 +34,9 @@ pub(super) fn execute(command: Command, app: &WeakEntity<JadeApp>, cx: &mut App)
         Command::Query {
             what: Query::Invariants,
         } => super::invariants::query(app, cx),
+        Command::Query {
+            what: Query::TextState,
+        } => super::text_state::query(app, cx),
         Command::SetTheme { id } => match ThemeEngine::set(&id, cx) {
             Ok(()) => Answer::Ok,
             Err(messages) => error(messages.join("; ")),

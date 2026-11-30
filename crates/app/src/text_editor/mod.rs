@@ -39,6 +39,8 @@ mod rows;
 mod table;
 #[cfg(test)]
 mod test_support;
+#[cfg(any(test, feature = "debug-socket"))]
+mod typing_context;
 
 pub mod settings;
 

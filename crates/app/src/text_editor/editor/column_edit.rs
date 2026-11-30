@@ -8,9 +8,7 @@ use std::ops::Range;
 
 use gpui_kit::*;
 
-use super::super::columns;
-use super::super::columns::Columns;
-use super::super::columns::Kind;
+use super::super::columns::{self, Columns, Kind};
 use super::super::doc::{DocumentCache, TextEdit};
 use super::super::element::render_params;
 use super::super::preview::LineRole;
@@ -802,7 +800,8 @@ impl Editor {
         let Some(drag) = self.column_drag.take() else {
             return;
         };
-        self.set_region_ratio(drag.region, drag.percent, window, cx);
+        let did = self.set_region_ratio(drag.region, drag.percent, window, cx);
+        crate::debug_server::claim::wrote(did, "column divider drag");
         cx.notify();
     }
 }
