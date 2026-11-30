@@ -389,6 +389,11 @@ impl Editor {
         true
     }
 
+    fn is_first_cell(&self, cell: &Cell) -> bool {
+        let doc = self.document_cache.borrow();
+        cell.column == 0 && row_before(&doc.tables()[cell.table], cell.line).is_none()
+    }
+
     /// Tab and Shift+Tab. Tab in the last cell adds a row. `false` outside a table.
     pub(super) fn tab_in_table(
         &mut self,
@@ -401,10 +406,10 @@ impl Editor {
         };
         if self.move_to_neighbour(&cell, !backwards, true) {
             crate::debug_server::claim::unchanged("tab moved to another table cell");
-        } else if backwards {
-            crate::debug_server::claim::unchanged("already in the table's first cell");
-        } else {
+        } else if !backwards {
             self.append_row(&cell, 0, window, cx);
+        } else if self.is_first_cell(&cell) {
+            crate::debug_server::claim::unchanged("already in the table's first cell");
         }
         cx.notify();
         true

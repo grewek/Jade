@@ -16,6 +16,8 @@
 use super::doc::TextEdit;
 use std::ops::Range;
 
+mod history;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditorBuffer {
     text: String,
@@ -450,24 +452,6 @@ impl EditorBuffer {
         // The next edit must not continue a burst across an undo/redo jump.
         self.last_edit = None;
         (inverse, edit)
-    }
-
-    /// Undoes the most recent text-modifying operation, if any, returning
-    /// the text change it made.
-    pub(super) fn undo(&mut self) -> Option<TextEdit> {
-        let entry = self.undo_stack.pop()?;
-        let (inverse, edit) = self.apply(entry);
-        self.redo_stack.push(inverse);
-        Some(edit)
-    }
-
-    /// Reapplies the most recently undone operation, if any, returning the
-    /// text change it made.
-    pub(super) fn redo(&mut self) -> Option<TextEdit> {
-        let entry = self.redo_stack.pop()?;
-        let (inverse, edit) = self.apply(entry);
-        self.undo_stack.push(inverse);
-        Some(edit)
     }
 }
 

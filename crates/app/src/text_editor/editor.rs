@@ -647,7 +647,7 @@ impl Editor {
                     {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
                         self.record_edit(edit, window, cx);
-                    } else {
+                    } else if !self.buffer.has_selection() {
                         crate::debug_server::claim::unchanged("nothing is selected");
                     }
                     return true;
@@ -684,7 +684,7 @@ impl Editor {
                         // A restored caret never stays where typing would end
                         // a region.
                         self.skip_hidden_lines(true, false);
-                    } else {
+                    } else if self.buffer.history_is_empty(shift) {
                         let reason = ["nothing to undo", "nothing to redo"][usize::from(shift)];
                         crate::debug_server::claim::unchanged(reason);
                     }
@@ -762,11 +762,12 @@ impl Editor {
                     self.record_edit(edit, window, cx);
                 } else {
                     let old_cursor = self.buffer.cursor();
+                    if old_cursor == 0 {
+                        crate::debug_server::claim::unchanged("at the start of the note");
+                    }
                     self.buffer.delete_backward();
                     let new_cursor = self.buffer.cursor();
-                    if new_cursor == old_cursor {
-                        crate::debug_server::claim::unchanged("at the start of the note");
-                    } else {
+                    if new_cursor != old_cursor {
                         self.record_edit(
                             TextEdit {
                                 start_byte: new_cursor,
@@ -792,11 +793,12 @@ impl Editor {
                 } else {
                     let old_cursor = self.buffer.cursor();
                     let old_len = self.buffer.text().len();
+                    if old_cursor == old_len {
+                        crate::debug_server::claim::unchanged("at the end of the note");
+                    }
                     self.buffer.delete_forward();
                     let new_len = self.buffer.text().len();
-                    if new_len == old_len {
-                        crate::debug_server::claim::unchanged("at the end of the note");
-                    } else {
+                    if new_len != old_len {
                         self.record_edit(
                             TextEdit {
                                 start_byte: old_cursor,
