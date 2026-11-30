@@ -81,6 +81,7 @@ pub(crate) fn answer_text(answer: &Answer) -> Result<String, String> {
     Ok(match answer {
         Answer::Ok => "ok".into(),
         Answer::Input(report) => input_text(report),
+        Answer::Build { debug } => ["release", "debug"][usize::from(*debug)].into(),
         Answer::Error { message } => return Err(message.clone()),
         Answer::Targets { targets } => targets_table(targets),
         Answer::FrameTimes { frames } => frame_summary(frames),

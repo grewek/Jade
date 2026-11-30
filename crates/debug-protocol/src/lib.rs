@@ -80,6 +80,8 @@ pub enum Query {
     /// What is wrong with the app right now, empty when nothing is; see
     /// [`Answer::Invariants`].
     Invariants,
+    /// How the app was built.
+    Build,
 }
 
 /// Most problems one `Invariants` reply names; the rest are only counted.
@@ -568,6 +570,11 @@ pub enum Answer {
     EditorState(EditorState),
     AppState(AppState),
     Theme(ThemeState),
+    /// Reply to `Query::Build`. `debug` is a build with debug assertions,
+    /// whose frame times say nothing about the shipped app.
+    Build {
+        debug: bool,
+    },
     /// Reply to `Query::Invariants`: the caret and selection lie in the open
     /// note on character boundaries, state patched edit by edit equals one
     /// built from the text, and no frame since the last such query had a
