@@ -313,11 +313,20 @@ pub(super) fn register_mouse_handling(
     });
 }
 
-/// The byte offset closest to `position` (window coordinates): the line whose
-/// vertical extent holds its `y` (a wrapped line has several rows), then the
-/// closest char boundary in that line's display text, which hides Live Preview
-/// markup, mapped back to a buffer offset. Only lines in `visible_line_range`
-/// are reshaped; a point outside gets that range's nearest edge.
+/// The byte offset closest to `position` (window coordinates): the line
+/// whose accumulated vertical extent `position`'s `y` falls into (no
+/// longer a plain division by `line_height`, now that a wrapped line's own
+/// height can be a multiple of it — see `shape_display_line`'s
+/// `wrap_width_for`), then the closest char boundary within it — in its
+/// *display* text, i.e. accounting for any Live Preview markup hidden on a
+/// non-active line — via `WrappedLineLayout::closest_index_for_position`
+/// (through `WrappedLine`'s `Deref`, now taking a full `Point` rather than
+/// a bare `x`, since which *row* of a wrapped line matters too), mapped
+/// back to a raw buffer offset via `DisplayLine::raw_offset_for_display`.
+/// Only reshapes lines within `visible_line_range` (a click outside that —
+/// shouldn't happen in practice, since clicks land inside the visible
+/// viewport by construction — falls back to that range's own nearest
+/// edge rather than scanning the rest of the document).
 pub(super) fn offset_for_position(
     editor: &Editor,
     view: &FrameView,
