@@ -11,7 +11,7 @@ use super::commands::execute;
 use crate::JadeApp;
 use crate::app::{DeleteNote, RenameNote};
 
-mod writes;
+mod writes_tests;
 
 /// Where the third line's checkbox and the first region's divider grip are
 /// drawn, from the editor's top left.
