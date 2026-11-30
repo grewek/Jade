@@ -28,6 +28,9 @@ pub(super) fn execute(command: Command, app: &WeakEntity<JadeApp>, cx: &mut App)
             what: Query::AppState,
         } => app_state(app, cx),
         Command::Query { what: Query::Theme } => theme_state(cx),
+        Command::Query { what: Query::Build } => Answer::Build {
+            debug: cfg!(debug_assertions),
+        },
         Command::Query {
             what: Query::Invariants,
         } => super::invariants::query(app, cx),

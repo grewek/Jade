@@ -8,7 +8,7 @@ use jade_debug_protocol::{
     Modifiers, Point, Query, Target,
 };
 
-use super::actions::{self, Spot, Step};
+use super::actions::{self, Across, Spot, Step};
 use super::app::{App, Gone, NOTE};
 use super::effects;
 use super::findings::{Findings, Kind, Seen};
@@ -22,7 +22,12 @@ const TRAIL: usize = 8;
 /// What the first frame after opening a note or a resize may take
 /// (`SPEC.md`'s two exceptions to the frame budget).
 const FIRST_FRAME_BUDGET_US: u32 = 33_000;
-const DRAG_STEPS: u8 = 6;
+/// A window at least this wide has room for the editor.
+const ROOM_FOR_THE_EDITOR: f32 = 600.;
+/// Why a pointer step in a narrow window is not sent.
+const NO_WIDTH: &str = "not sent: the editor pane has no width";
+/// Why a release may reach nothing.
+const OFF_THE_PANE: &str = "released where a resize during the drag left no editor pane";
 
 /// Why a run stopped before its last step.
 enum Stop {
@@ -37,6 +42,23 @@ impl From<Gone> for Stop {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Held {
+    /// Where the pointer was last.
+    at: Point,
+    /// The window was resized since the press.
+    resized: bool,
+}
+
+impl Held {
+    /// Whether a release that reached nothing is explained: a resize during
+    /// the drag, and no editor pane where the pointer is. Off the pane for any
+    /// other cause stays a finding.
+    fn explains_a_miss(self, on_the_pane: bool) -> bool {
+        self.resized && !on_the_pane
+    }
+}
+
 struct Run<'a> {
     app: App,
     seed: u64,
@@ -45,6 +67,8 @@ struct Run<'a> {
     /// after it, one line each.
     trail: VecDeque<String>,
     trace: bool,
+    /// The drag under way, while the left button is down in the app.
+    held: Option<Held>,
     last_frame: u64,
     /// The next frame is the first after opening or resizing.
     first_frame_next: bool,
@@ -72,10 +96,19 @@ fn key(chord: &str) -> Command {
     Command::Key { key, modifiers }
 }
 
+fn contains(pane: &Target, at: Point) -> bool {
+    (pane.x..pane.x + pane.width).contains(&at.x) && (pane.y..pane.y + pane.height).contains(&at.y)
+}
+
 /// The window point at `spot` of `pane`.
 fn point_in(pane: &Target, spot: Spot) -> Point {
+    let across = match spot.x {
+        Across::Share(x) => pane.width * x as f32 / 1000.,
+        // Never beyond a pane narrower than that.
+        Across::Edge(x) => (x as f32).min(pane.width / 2.),
+    };
     Point {
-        x: pane.x + pane.width * spot.x as f32 / 1000.,
+        x: pane.x + across,
         y: pane.y + pane.height * spot.y as f32 / 1000.,
     }
 }
@@ -149,14 +182,67 @@ impl Run<'_> {
         }
     }
 
-    fn pane(&mut self) -> Result<Target, Stop> {
+    /// The editor pane; `None` where a narrow window leaves it no width.
+    fn pane(&mut self) -> Result<Option<Target>, Stop> {
         let Answer::Targets { targets } = self.app.call(Command::ListTargets)? else {
             return Err(Stop::Broken("cannot list targets".into()));
         };
-        targets
-            .into_iter()
-            .find(|t| t.name == "editor-pane" && t.visible)
-            .ok_or_else(|| Stop::Broken("there is no editor pane".into()))
+        let pane = targets.into_iter().find(|t| t.name == "editor-pane");
+        match pane {
+            Some(pane) if pane.visible => Ok(Some(pane)),
+            Some(pane) if pane.width <= 0. && self.window_width()? < ROOM_FOR_THE_EDITOR => {
+                Ok(None)
+            }
+            _ => Err(Stop::Broken("there is no editor pane".into())),
+        }
+    }
+
+    /// The window point at `spot`, or `None` and a note that nothing is sent.
+    fn place(&mut self, spot: Spot) -> Result<Option<Point>, Stop> {
+        let point = self.pane()?.map(|pane| point_in(&pane, spot));
+        if point.is_none() {
+            self.note_down(NO_WIDTH);
+            self.findings.excuse(NO_WIDTH);
+        }
+        Ok(point)
+    }
+
+    fn window_width(&mut self) -> Result<f32, Stop> {
+        Ok(self.window_size()?.0)
+    }
+
+    fn window_size(&mut self) -> Result<(f32, f32), Stop> {
+        let query = Command::Query {
+            what: Query::WindowSize,
+        };
+        match self.app.call(query)? {
+            Answer::WindowSize { width, height } => Ok((width, height)),
+            other => Err(Stop::Broken(format!("no window size: {other:?}"))),
+        }
+    }
+
+    /// Lets the button go, should a drag be under way. The reply is not
+    /// returned for judging where it need not have reached anything.
+    fn release(&mut self) -> Result<Option<InputReport>, Stop> {
+        let Some(held) = self.held.take() else {
+            // Its press was not sent, or the fuzzer has let go already.
+            self.note_down("not sent: the button is up");
+            return Ok(None);
+        };
+        let on_the_pane = self.pane()?.is_some_and(|pane| contains(&pane, held.at));
+        let report = self.input(Command::MouseUp {
+            at: Location::Point(held.at),
+            button: Button::Left,
+            modifiers: Modifiers::default(),
+        })?;
+        if held.explains_a_miss(on_the_pane)
+            && report.as_ref().is_some_and(|r| r.receiver.is_none())
+        {
+            self.note_down(OFF_THE_PANE);
+            self.findings.excuse(OFF_THE_PANE);
+            return Ok(None);
+        }
+        Ok(report)
     }
 
     fn app_state(&mut self) -> Result<AppState, Stop> {
@@ -192,6 +278,11 @@ impl Run<'_> {
     }
 
     fn open_note(&mut self) -> Result<(), Stop> {
+        // A button that is down cannot click.
+        if self.held.is_some() {
+            self.note_down("fuzzer: release the button");
+            self.release()?;
+        }
         let note = Location::Target(format!("note-{NOTE}"));
         self.note_down("fuzzer: open the note");
         self.input(click(note, 1, Modifiers::default()))?;
@@ -235,28 +326,52 @@ impl Run<'_> {
                 at,
                 count,
                 modifiers,
-            } => {
-                let at = Location::Point(point_in(&self.pane()?, *at));
-                self.input(click(at, *count, *modifiers))
-            }
-            Step::Drag { from, to } => {
-                let pane = self.pane()?;
-                let (from, to) = (point_in(&pane, *from), point_in(&pane, *to));
-                self.input(Command::Drag {
-                    from: Location::Point(from),
-                    dx: to.x - from.x,
-                    dy: to.y - from.y,
-                    steps: DRAG_STEPS,
+            } => match self.place(*at)? {
+                Some(at) => self.input(click(Location::Point(at), *count, *modifiers)),
+                None => Ok(None),
+            },
+            Step::Press(at) => {
+                let Some(at) = self.place(*at)? else {
+                    return Ok(None);
+                };
+                self.held = Some(Held { at, resized: false });
+                self.input(Command::MouseDown {
+                    at: Location::Point(at),
                     button: Button::Left,
                     modifiers: Modifiers::default(),
                 })
             }
-            Step::Scroll(dy) => self.input(Command::Scroll {
-                at: Location::Target("editor-pane".into()),
-                dx: 0.,
-                dy: *dy as f32,
-                modifiers: Modifiers::default(),
-            }),
+            Step::Move(to) => {
+                let Some(to) = self.place(*to)? else {
+                    return Ok(None);
+                };
+                let pressed = self.held.as_mut().map(|held| {
+                    held.at = to;
+                    Button::Left
+                });
+                self.input(Command::MouseMove {
+                    at: Location::Point(to),
+                    pressed,
+                    modifiers: Modifiers::default(),
+                })
+            }
+            Step::Release => self.release(),
+            Step::Scroll(dy) => {
+                // The middle of the pane, where its name would aim too.
+                let middle = Spot {
+                    x: Across::Share(500),
+                    y: 500,
+                };
+                match self.place(middle)? {
+                    Some(at) => self.input(Command::Scroll {
+                        at: Location::Point(at),
+                        dx: 0.,
+                        dy: *dy as f32,
+                        modifiers: Modifiers::default(),
+                    }),
+                    None => Ok(None),
+                }
+            }
             Step::Resize(width, height) => {
                 self.resize(*width as f32, *height as f32)?;
                 Ok(None)
@@ -266,23 +381,16 @@ impl Run<'_> {
 
     fn resize(&mut self, width: f32, height: f32) -> Result<(), Stop> {
         self.first_frame_next = true;
-        self.send(Command::Resize { width, height })?;
-        let query = Command::Query {
-            what: Query::WindowSize,
-        };
-        match self.app.call(query)? {
-            Answer::WindowSize {
-                width: w,
-                height: h,
-            } => {
-                if (w, h) != (width, height) {
-                    self.note_down(&format!("the window is {w}x{h}"));
-                    self.record(Kind::Effect, "a resize did not give the window its size");
-                }
-                Ok(())
-            }
-            other => Err(Stop::Broken(format!("no window size: {other:?}"))),
+        if let Some(held) = &mut self.held {
+            held.resized = true;
         }
+        self.send(Command::Resize { width, height })?;
+        let (w, h) = self.window_size()?;
+        if (w, h) != (width, height) {
+            self.note_down(&format!("the window is {w}x{h}"));
+            self.record(Kind::Effect, "a resize did not give the window its size");
+        }
+        Ok(())
     }
 
     /// What the reply says about whether `step` did what it has to.
@@ -303,7 +411,10 @@ impl Run<'_> {
         let Answer::FrameTimes { frames } = self.app.call(times)? else {
             return Err(Stop::Broken("no frame times".into()));
         };
-        let slow = slow_frames(&frames, self.last_frame, self.first_frame_next);
+        let mut slow = slow_frames(&frames, self.last_frame, self.first_frame_next);
+        if !self.findings.judges_frames() {
+            slow.clear();
+        }
         if let Some(newest) = frames.last().filter(|f| f.frame > self.last_frame) {
             self.last_frame = newest.frame;
             self.first_frame_next = false;
@@ -326,11 +437,24 @@ impl Run<'_> {
         }
     }
 
+    fn ask_build(&mut self) -> Result<(), Stop> {
+        let query = Command::Query { what: Query::Build };
+        match self.app.call(query)? {
+            Answer::Build { debug } => {
+                self.findings.debug_build = debug;
+                Ok(())
+            }
+            other => Err(Stop::Broken(format!("no build type: {other:?}"))),
+        }
+    }
+
     fn steps(&mut self, rng: &mut Rng, steps: u32) -> Result<(), Stop> {
+        self.ask_build()?;
         self.open_note()?;
         self.check()?;
+        let mut held = false;
         for number in 1..=steps {
-            let step = actions::step(rng);
+            let step = actions::step(rng, &mut held);
             self.step = number;
             if self.trail.len() == TRAIL {
                 self.trail.pop_front();
@@ -366,6 +490,7 @@ pub(super) fn run(
         step: 0,
         trail: VecDeque::with_capacity(TRAIL),
         trace,
+        held: None,
         last_frame: 0,
         first_frame_next: true,
         findings,
@@ -425,6 +550,37 @@ mod tests {
         expect("left", "left", false, false);
         expect("ctrl-shift-left", "left", true, true);
         expect("ctrl-/", "/", true, false);
+    }
+
+    #[test]
+    fn places_on_the_edge_stay_inside_a_thin_pane() {
+        let pane = |width| Target {
+            name: "editor-pane".into(),
+            x: 100.,
+            y: 50.,
+            width,
+            height: 200.,
+            visible: true,
+        };
+        let edge = Spot {
+            x: Across::Edge(4),
+            y: 500,
+        };
+        let at = point_in(&pane(300.), edge);
+        assert!(contains(&pane(300.), at) && !contains(&pane(0.), at));
+        assert_eq!((at.x, at.y), (104., 150.));
+        assert_eq!(point_in(&pane(2.), edge).x, 101.);
+    }
+
+    #[test]
+    fn only_a_resize_explains_a_release_that_reached_nothing_off_the_pane() {
+        let held = |resized| Held {
+            at: Point { x: 1., y: 1. },
+            resized,
+        };
+        assert!(held(true).explains_a_miss(false));
+        assert!(!held(false).explains_a_miss(false), "nothing moved it");
+        assert!(!held(true).explains_a_miss(true), "the pane is still there");
     }
 
     #[test]

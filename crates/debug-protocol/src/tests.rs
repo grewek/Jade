@@ -89,6 +89,7 @@ fn query_and_control_commands_round_trip() {
             what: Query::FrameTimes,
         },
         Command::Query { what: Query::Theme },
+        Command::Query { what: Query::Build },
         Command::SetTheme {
             id: "catppuccin-mocha".into(),
         },
@@ -150,6 +151,7 @@ fn every_answer_round_trips() {
     };
     let answers = vec![
         Answer::Ok,
+        Answer::Build { debug: true },
         Answer::Input(InputReport {
             focus: Some(UNNAMED_FOCUS.into()),
             focus_after: None,
