@@ -80,7 +80,9 @@ fuzz (starts its own headless apps on throwaway vaults)
                                 frame times with a --release app only
   fuzz ... --shrink TEXT        shorten the first finding whose text holds TEXT:
                                 steps, blocks of the start note and typed
-                                characters go while it still shows
+                                characters go while it still shows. A frame's
+                                layout problem is printed as a catalog scenario
+                                where one shows it
 ";
 
 pub(crate) struct Cli {

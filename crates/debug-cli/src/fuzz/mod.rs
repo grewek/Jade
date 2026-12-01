@@ -9,6 +9,7 @@ mod fault_tests;
 mod findings;
 mod rng;
 mod run;
+mod scenario;
 mod script;
 mod shrink;
 mod typed;
@@ -135,7 +136,16 @@ fn shrink_one(bin: &Path, args: &FuzzArgs, text: &str) -> Result<(), String> {
         };
         let shrunk = shorten(bin, seed, script, until)?;
         println!("{}", shrunk.describe());
-        return confirm(bin, seed, &shrunk.script, until);
+        confirm(bin, seed, &shrunk.script, until)?;
+        let (kind, text) = (found.kind, &found.text);
+        match as_scenario(bin, seed, &shrunk.script, (kind, text), until)? {
+            Ok(toml) => println!(
+                "\ncatalog scenario (the finding shows in the fuzzer; the catalog run is \
+                 the proof):\n\n{toml}"
+            ),
+            Err(why) => println!("\nno catalog scenario, only the steps above: {why}"),
+        }
+        return Ok(());
     }
     Err(format!("no seed showed a finding with {text:?}"))
 }
@@ -150,13 +160,60 @@ fn shorten(
 ) -> Result<shrink::Shrunk, String> {
     let sought = how.until.ok_or("nothing to look for")?;
     // What came after the finding played no part in it.
-    let taken = run::run(bin, seed, &script, how, &mut findings::Findings::default())?;
-    script.steps.truncate(taken);
+    let ran = run::run(bin, seed, &script, how, &mut findings::Findings::default())?;
+    script.steps.truncate(ran.taken);
     shrink::shrink(script, |trial| {
         let mut seen = findings::Findings::default();
         run::run(bin, seed, trial, how, &mut seen)?;
         Ok(seen.has(sought))
     })
+}
+
+/// The scenario file for `script`, or why the catalog cannot hold the run:
+/// the script is rewritten in the catalog's steps, which clicks lines and
+/// columns, and has to show the finding again.
+fn as_scenario(
+    bin: &Path,
+    seed: u64,
+    script: &script::Script,
+    (kind, text): (findings::Kind, &str),
+    until: run::How<'_>,
+) -> Result<Result<String, String>, String> {
+    if let Err(why) = scenario::can_expect(kind, text) {
+        return Ok(Err(why.into()));
+    }
+    let noting = run::How {
+        note: true,
+        ..until
+    };
+    let ran = run::run(
+        bin,
+        seed,
+        script,
+        noting,
+        &mut findings::Findings::default(),
+    )?;
+    let mut rewritten = match scenario::rewrite(script, &ran.noted) {
+        Ok(rewritten) => rewritten,
+        Err(why) => return Ok(Err(why.into())),
+    };
+    let mut seen = findings::Findings::default();
+    let ran = run::run(bin, seed, &rewritten, noting, &mut seen)?;
+    let sought = until.until.ok_or("nothing to look for")?;
+    // Its numbers are this script's, not those of the run it was found in.
+    let Some(shown) = seen.get(sought) else {
+        return Ok(Err(
+            "the finding does not show with the catalog's steps: lines and columns \
+             do not stand in for what the run did"
+                .into(),
+        ));
+    };
+    if ran.noted.contains(&scenario::Noted::Helped) {
+        return Ok(Err("a place in the text could not be clicked".into()));
+    }
+    // An undo before the last one may be where it shows.
+    rewritten.steps.truncate(ran.taken);
+    Ok(scenario::render(seed, &shown.text, &rewritten).map_err(str::to_owned))
 }
 
 /// Runs the shortened script once more and prints what the app answered.

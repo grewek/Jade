@@ -39,7 +39,8 @@ pub(super) fn name(step: &Step) -> String {
         Step::Type(_) => "type".to_owned(),
         Step::Paste(_) => "paste".to_owned(),
         Step::Key(chord) => format!("key {chord}"),
-        Step::Click { .. } => "a click".to_owned(),
+        Step::Click { .. } | Step::ClickText { .. } => "a click".to_owned(),
+        Step::DragText { .. } => "a drag".to_owned(),
         Step::Press(_) => "a press".to_owned(),
         Step::Move(_) => "a move".to_owned(),
         Step::Release => "a release".to_owned(),
@@ -57,7 +58,9 @@ pub(super) fn fault(step: &Step, report: &InputReport) -> Option<String> {
     let silent = report.revision == report.revision_after && report.unchanged.is_none();
     match step {
         Step::Type(_) | Step::Paste(_) | Step::Key(_) => {}
-        Step::Click { .. } | Step::Press(_) => return pointer_fault(report),
+        Step::Click { .. } | Step::ClickText { .. } | Step::DragText { .. } | Step::Press(_) => {
+            return pointer_fault(report);
+        }
         // What a move or release does depends on what the press before it hit,
         // and an edit ends a drag: they only have to arrive somewhere.
         Step::Move(_) | Step::Release => {
