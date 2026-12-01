@@ -98,6 +98,11 @@ pub(crate) fn run(cli_vault: Option<PathBuf>) {
     };
     cx.update(|cx| super::install(&app, cx));
     let frame = |cx: &mut HeadlessAppContext| {
+        // Before each frame, not once per round: a command can arrive between
+        // two frames, and its reply waits only for the frames that follow.
+        if let Some(step) = super::clock::take_step() {
+            cx.advance_clock(step);
+        }
         let _ = cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
             window.simulate_next_frame(cx);

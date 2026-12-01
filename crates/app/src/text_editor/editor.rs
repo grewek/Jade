@@ -503,6 +503,11 @@ impl Editor {
         &self.buffer
     }
 
+    #[cfg(any(test, feature = "debug-socket"))]
+    pub(crate) fn mark_history(&mut self) {
+        self.buffer.mark_history();
+    }
+
     /// Visible lines `paint_lines` still had to re-measure after the pre-pass.
     #[cfg(test)]
     pub fn late_row_corrections(&self) -> usize {

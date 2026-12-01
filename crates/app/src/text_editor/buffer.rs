@@ -39,6 +39,8 @@ pub struct EditorBuffer {
     /// capped at `UNDO_STACK_CAP`, oldest evicted first.
     undo_stack: Vec<UndoEntry>,
     redo_stack: Vec<UndoEntry>,
+    #[cfg(any(test, feature = "debug-socket"))]
+    mark: history::Mark,
     /// Where the next edit must start to continue the current burst. `None`
     /// forces a fresh undo entry: after undo/redo, a cursor move,
     /// `select_all`, or an edit that replaced a selection.
@@ -91,6 +93,8 @@ impl EditorBuffer {
             preferred_column: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            #[cfg(any(test, feature = "debug-socket"))]
+            mark: Default::default(),
             last_edit: None,
         }
     }
@@ -392,7 +396,11 @@ impl EditorBuffer {
     fn push_undo(&mut self, start: usize, removed: String, inserted_len: usize) {
         if self.undo_stack.len() >= UNDO_STACK_CAP {
             self.undo_stack.remove(0);
+            #[cfg(any(test, feature = "debug-socket"))]
+            self.mark.dropped_oldest();
         }
+        #[cfg(any(test, feature = "debug-socket"))]
+        self.mark.pushed(self.undo_stack.len());
         self.undo_stack.push(UndoEntry {
             start,
             removed,

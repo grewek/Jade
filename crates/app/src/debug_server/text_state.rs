@@ -36,6 +36,17 @@ pub(super) fn query(app: &WeakEntity<JadeApp>, cx: &App) -> Answer {
         state.checksum = hasher.finish();
         state.cursor = buffer.cursor();
         state.types_literally = editor.types_literally();
+        (state.undo_depth, state.since_mark) = buffer.history_since_mark();
     }
     Answer::TextState(state)
+}
+
+pub(super) fn mark_history(app: &WeakEntity<JadeApp>, cx: &mut App) -> Answer {
+    let Some(editor) = app.upgrade().and_then(|a| a.read(cx).editor().cloned()) else {
+        return Answer::Error {
+            message: "no note is open".into(),
+        };
+    };
+    editor.update(cx, |editor, _| editor.mark_history());
+    Answer::Ok
 }
