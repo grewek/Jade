@@ -5,7 +5,7 @@ description: Drive and observe the live Jade app (click, type, scroll, read edit
 
 # Debugging the live Jade app
 
-Full reference: `ARCHITECTURE.md` "Debug harness". The loop:
+Full reference: `DEBUG_HARNESS.md`. The loop:
 
 ```sh
 cargo build --release -p jade-app --features debug-socket && cargo build --release -p jade-debug-cli
