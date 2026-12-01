@@ -3,7 +3,7 @@
 Rules and invariants: what must stay true, and the non-obvious traps. Not auto-loaded. The code is the source of truth for module structure, `SPEC.md` for what is displayed, git for history.
 
 - **No fix history, no measurement logs here** (`CLAUDE.md`). A rule may name the test that guards it.
-- The previous, long version of this file (including every detail of the old rendering path and the old backlog) is `git show 838dc96:ARCHITECTURE.md`. Planned work lives in GitHub issues.
+- Planned work lives in GitHub issues.
 
 ## Crates
 
@@ -21,12 +21,13 @@ Rules and invariants: what must stay true, and the non-obvious traps. Not auto-l
 - **One place decides what a link means:** `Vault::link_destination(from, kind, written) -> Destination` (`Note`, `File`, `External`, `SameNote`, `Missing`). Clicks, broken-link marking, backlink context and rename all ask it. A wikilink target is an exact id, else a case-insensitive id or title match (trailing `.md` ignored); several matches pick the shortest id, then the alphabetically first. A path link tries the note's folder, then the vault root. **Nothing outside the vault is ever returned.**
 - **Rename rewrites links** (`Vault::rename_note_updating_links`, `rename_folder_updating_links`): every rewrite is planned against the vault as it is before the file moves, by the same resolution rules as clicks. A wikilink keeps `#heading`, `|alias` and a written `.md`; a path link keeps folders, extension, `#fragment` and `?query`. Open tabs are saved first and rewritten tabs reloaded.
 - **Backlinks** come from the cached wikilink targets; backlink context reads the source files on demand and is cached per `content_generation`, so a frame does no file I/O.
-- **Search runs on a background thread** (`refresh_search` snapshots, spawns, drops results of superseded generations). **Never call `Vault::search` from `render`.** Search sees disk, so unsaved edits appear after the autosave.
+- **Search runs on a background thread** (`Search::refresh` snapshots, spawns, drops results of superseded generations). **Never call `Vault::search` from `render`.** Search sees disk, so unsaved edits appear after the autosave.
 
 ## Tabs, saving, undo
 
 - **At most one tab per note**; each tab owns its `Editor` (cursor, scroll, undo survive switching).
-- **Autosave** is debounced (`AUTOSAVE_DEBOUNCE`, 500 ms) and writes only `dirty` tabs. `open_note`, vault renames and quit save **all** tabs, because `dirty` can lag a keystroke. `flush_editor` persists before `open_note` and renames.
+- **Autosave** is debounced (`AUTOSAVE_DEBOUNCE`, 500 ms) and writes only `dirty` tabs. Saves that must not miss the last keystroke ignore `dirty`, which can lag it: `open_note` saves the outgoing tab (`persist_tab`), vault renames and quit save all tabs (`persist_all_tabs`).
+- **A save replaces a note whole or not at all** (temp file, then rename). Not met yet: `Note::save` writes in place (#200).
 - **Undo entries are deltas** (replaced range plus removed text); bursts of same-kind edits coalesce; the stack is capped at `UNDO_STACK_CAP`. Undo and redo report the `TextEdit` they applied, so derived state is patched like for any edit.
 - **`EditorBuffer` grows in chunks** (`TEXT_GROWTH_CHUNK`), not by doubling.
 
@@ -36,7 +37,6 @@ Rules and invariants: what must stay true, and the non-obvious traps. Not auto-l
 - **A layout setting that changes** bumps `settings::layout_generation`, and every layout cache compares it with its own. A paint-only change just repaints. A new key counts as layout until listed as paint-only.
 - **Themes colour; they never change layout.** A bad theme logs and falls back to the built-in Jade Light. All UI colours come from the palette (`ThemeEngine::color`/`faded`, `text_editor/colors.rs`): a test bans colour literals in the UI files it lists, **so add every new UI file to that list** (`theme/tests.rs`). A new role gets an entry in `MAPPING`, `assets/themes/FORMAT.md` and the contrast check; element roles fall back to the role they follow.
 - **Config dir:** `JADE_CONFIG_DIR`, else `target/jade-dev` in debug builds, else the OS config dir plus `jade/`. Only `run()` reads the environment; tests pass directories.
-- **Fonts** (IBM Plex Sans and Mono under OFL 1.1, Latin Modern Math) are embedded via `include_bytes!` in `install_fonts`.
 
 ## Rendering: the new core (#130)
 
@@ -44,21 +44,19 @@ What is displayed is `SPEC.md`. How it is built:
 
 - **Pipeline (one chain):** text change → block tree (reparse the affected window until it matches the old tree) → inline content of the affected blocks → their heights → height map → anchor and view state carried along. Nothing else is invalidated, except the cross-block dependencies listed in `SPEC.md` §8.
 - **A block type owns everything about itself:** `estimate(width)`, `measure(width)`, `paint`, and the four geometry questions (position → caret rectangle, point → position, movement, selection rectangles). **No other code computes positions inside a block**, and shared code (document, height map, frame, scrolling) **never branches on block type**.
-- **Cache rule:** every derived value has one owner, its block, and is invalidated only by the block's text, the width or a layout setting. A new cache outside the chain needs the user's approval.
 - **Frame phases:** the editor element fills its pane, so `prepaint` gets this frame's width from its bounds; the layout step stays empty. **`prepaint` is the only place layout state changes**: it lays out the visible blocks plus about two screen heights of look-ahead exactly, applies the scroll anchor and builds an immutable frame snapshot. **`paint` only reads the snapshot**; GPUI's per-frame registrations that must happen there (`handle_input`, `set_key_context`, `on_action`, `on_key_event`, `on_mouse_event`, `set_cursor_style`) are not editor state. Input handlers read the snapshot of the frame on screen.
 - **Background work** (exact measurement after open or a width change) reports back through `defer`/`on_next_frame`: a `notify` made during `prepaint` schedules no frame.
 - **Scrolling:** the position is an **anchor**, (block, offset), never a pixel total, so heights changing above the reader cannot move the view. The block type decides what its offset is attached to and translates it after a remeasure. Totals are read only for the scrollbar, which is always visible and has its own gutter. Positions in the height map are `f64`: at document heights in the millions of pixels, `f32` cannot hold fractions of a pixel.
 - **Height map:** a balanced sum tree over blocks (log-time insert and remove).
-- **Frame budget:** every frame ≤ 16.66 ms. Exceptions: the first frame after opening a note and the first after a width change, at most 33 ms. A visible block is never drawn from an estimate.
+- **Frame budget** (`CLAUDE.md`), with one exception: the first frame after opening a note and the first after a width change may take up to 33 ms. A visible block is never drawn from an estimate.
 
 ## Rendering: the old line-based path (deleted in stage 10, #153)
 
-Until the switch, the old path receives fixes for crashes and data loss only (`CLAUDE.md`). For such a fix these rules still hold; details are in `git show 838dc96:ARCHITECTURE.md`.
+Until the switch, the old path receives fixes for crashes and data loss only (`CLAUDE.md`). For such a fix these rules still hold; the old details are in `git show 838dc96:ARCHITECTURE.md`. This section goes with the old path (#153).
 
 - **`LineState::of`** is the one place a line's display state is derived; painting, hit-testing, row counts and IME bounds all build it there.
 - **Edits patch, never rebuild:** every edit reports a `TextEdit` to `Editor::record_edit`, which patches `DocumentCache`, `RowCache`, `LinkTable` and `DocStats` from one `EditPatch`. Randomized patch-versus-fresh tests guard each.
 - **Row heights** change only through `RowCache::update`, `invalidate`, `verify` and `correct_late`.
-- **Mouse closures** share one `Rc<PaintSnapshot>`, so hit-testing matches what was last painted.
 - **Cold per-line passes** above 1 MB go through `lines/chunks.rs` (`map_line_chunks`), threaded over whole-line runs.
 
 ## GPUI and UI gotchas
@@ -93,21 +91,7 @@ Until the switch, the old path receives fixes for crashes and data loss only (`C
 
 ## Debug harness
 
-Lets a tool drive and observe the live app. Code: `crates/debug-protocol`, `crates/debug-cli` (`jade-debug`), `crates/app/src/debug_server/`. Skill: `.claude/skills/jade-debug`. Build: `cargo build --release -p jade-app --features debug-socket && cargo build --release -p jade-debug-cli`, then `target/release/jade-debug help`.
-
-- **Off by default:** without the `debug-socket` feature, same-named no-op stubs replace the server and the paint trace (`.debug_name(..)` returns the element unchanged), so the shipped binary has no input socket. Tests always use the real module. Name the build when reporting numbers.
-- **`launch <vault>`** runs the app on a **copy** of the vault (autosave would edit real notes) and waits until it is ready; `quit` flushes and closes. The window must be visible: an occluded window gets no frames.
-- **Input is real:** it goes through `Window::dispatch_event`/`dispatch_keystroke` (hit-testing, focus, bindings), and its reply comes only after the window painted the effect, so a script never acts on a stale screen. `type` errors when its text was lost.
-- **Every input says what happened** (`InputReport`): focus before and after, the named element the pointer reached, consumed, and the text revision (editor identity and its edit count) before and after. `consumed: no` is only said where silence proves it (keys, text, a left press or scroll on the editor), else `unknown`. So **an editor handler that uses an input without stopping it calls `debug_server::claim::input()`**, or the reply lies, and **one that leaves the text alone on purpose where an edit was asked for says why with `claim::unchanged(..)`**, or the fuzzer reports it. A reason states a checked cause (cursor at 0, empty history), never "nothing happened": inferred from the missing effect, it would excuse the very bug the check is for. For a scroll at either end the report says it. **A pointer control that writes names itself** with `claim::wrote`, only if it wrote. Name focus with `targets::name_focus` wherever a focusable element is built.
-- **Receiver:** found with `is_hovered_at`, not `is_hovered`, which is false after a key until the pointer moves or presses, so a release in a drag would name nothing.
-- **Targets:** `.debug_name("x")` (last builder call) records an element's bounds, visibility and hitbox each frame; a click aims at the centre of the visible part, whatever is drawn there; unknown, duplicate and clipped names are errors. **Name every new interactive widget.** Not nameable: gpui-kit alert-dialog buttons (use `enter`/`escape`) and menu items (use the keyboard).
-- **Pixels need `--headless`:** `facts`, `expect` and `capture` read how an element looks, which only GPUI's headless renderer can provide (scale factor 2; needs a GPU). Coordinates are logical pixels relative to the element's visible bounds.
-- **`query invariants`** answers what is wrong right now: caret and selection, patched derived state against a rebuild, row counts claimed exact, and layout problems of the frames since the last query. A new kind of patched state gets a comparison in `text_editor/invariants.rs`. It rebuilds the whole note, so it is never asked per frame.
-- **The headless clock moves only** on `AdvanceClock`.
-- **A panic ends the headless app** (`headless.rs`): the executor would otherwise catch it and leave a process that only stops answering.
-- **`jade-debug fuzz`** (`debug-cli/src/fuzz/`) sends seeded random input to headless apps and checks `invariants` and frame times after every step. A step is chosen from the random numbers and the steps before it, never from what the app answered, so a seed repeats a run and any part of it can be replayed. A drag is separate steps; windows get narrow enough to leave the editor no width. It judges frame times only in a release build, which it asks the app about (`Query::Build`). It focuses the editor with `FocusEditor`, not a click, which can hit a control. After every step the focus must still be there, unless the step left the note or opened a dialog, the reply must show the step's effect (`fuzz/effects.rs`), a non-edit writes only as `fuzz/writes.rs` allows, and typed text arrives whole (`fuzz/typed.rs`). At intervals it checks the saved file and an undo round trip (`fuzz/run/checkpoints.rs`). A finding lists each reply and the fuzzer's own actions; the report counts the reasons.
-- **Frame times** (`frames.rs`) are Jade's CPU work per frame in a fixed ring, not GPU submit.
-- **Tests** use `debug_server::test_client::TestClient` with `open_app_with_debug_client`, `call_on_main` and `step`; a test that talks to server threads needs `cx.executor().allow_parking()`.
+Its rules are in `DEBUG_HARNESS.md`.
 
 ## Fixtures
 
