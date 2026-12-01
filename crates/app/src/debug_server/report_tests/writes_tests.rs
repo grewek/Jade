@@ -152,6 +152,16 @@ fn keys_name_no_control_and_the_query_says_what_typing_would_replace(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn the_query_says_where_typing_goes_into_a_table_cell(cx: &mut TestAppContext) {
+    let (mut app, before) = start(cx, TABLE);
+    assert!(!before.in_table_cell, "{before:?}");
+    app.input(cx, key("down"));
+    app.input(cx, key("down"));
+    let in_the_table = text_state(&mut app, cx);
+    assert!(in_the_table.in_table_cell, "{in_the_table:?}");
+}
+
+#[gpui_kit::test]
 fn the_query_says_where_typing_adds_a_line_around_the_text(cx: &mut TestAppContext) {
     let (mut app, _) = start(cx, "::: columns\n\n---\n\n:::");
     // The first column has no line between its markers.
