@@ -35,7 +35,8 @@ pub(super) fn query(app: &WeakEntity<JadeApp>, cx: &App) -> Answer {
         state.len = buffer.text().len();
         state.checksum = hasher.finish();
         state.cursor = buffer.cursor();
-        state.types_literally = editor.types_literally();
+        state.selection = buffer.selection().map(|r| (r.start, r.end));
+        state.typing_rewrite = editor.typing_rewrite().map(str::to_owned);
         (state.undo_depth, state.since_mark) = buffer.history_since_mark();
     }
     Answer::TextState(state)
