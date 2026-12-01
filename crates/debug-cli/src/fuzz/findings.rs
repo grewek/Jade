@@ -5,6 +5,8 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use jade_debug_protocol::SinceMark;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     /// The app panicked or ended by itself.
@@ -23,6 +25,10 @@ pub(super) enum Kind {
     Write,
     /// Typed text did not arrive whole.
     Typed,
+    /// Undo or redo did not give back the text it had to.
+    Undo,
+    /// The saved file is not the editor's text.
+    Disk,
 }
 
 impl Kind {
@@ -41,6 +47,8 @@ impl Kind {
             Kind::Focus => "focus",
             Kind::Write => "wrote without an edit",
             Kind::Typed => "typed text",
+            Kind::Undo => "undo round trip",
+            Kind::Disk => "disk",
         }
     }
 }
@@ -80,6 +88,13 @@ pub(super) struct Findings {
     /// `type` steps checked for arriving whole, and left out.
     pub typed_checked: u32,
     pub typed_skipped: u32,
+    /// Undo checks back to the checkpoint, and the weaker ones where steps
+    /// were dropped or undone past it.
+    pub undo_full: u32,
+    pub undo_dropped: u32,
+    pub undo_rewound: u32,
+    /// Times the saved file was compared.
+    pub disk_checks: u32,
 }
 
 fn count(counts: &mut BTreeMap<String, u32>, key: &str) {
@@ -148,6 +163,14 @@ impl Findings {
         count(&mut self.writes, write);
     }
 
+    pub(super) fn undo_check(&mut self, since: SinceMark) {
+        match since {
+            SinceMark::Steps(_) => self.undo_full += 1,
+            SinceMark::Dropped => self.undo_dropped += 1,
+            SinceMark::Rewound => self.undo_rewound += 1,
+        }
+    }
+
     /// A frame over its budget, which is a finding in a release build only.
     pub(super) fn judges_frames(&self) -> bool {
         !self.debug_build
@@ -168,9 +191,16 @@ impl Findings {
         };
         let mut out = format!(
             "{build}\ntype steps: {} checked for arriving whole, {} left out\n\
+             undo checks: {} back to the checkpoint; redo only: {} after dropped steps, \
+             {} after undo past the checkpoint\n\
+             saved file compared {} times\n\
              {} different findings",
             self.typed_checked,
             self.typed_skipped,
+            self.undo_full,
+            self.undo_dropped,
+            self.undo_rewound,
+            self.disk_checks,
             self.list.len()
         );
         if self.dropped > 0 {
