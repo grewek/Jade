@@ -2,7 +2,8 @@ name: CI
 
 # `clippy`, `test` and `docs` cover the crates that build without GPUI's system
 # libraries (jade-core, jade-debug-protocol, jade-debug-cli). `app` covers
-# jade-app, which needs them. `fmt` covers everything.
+# jade-app, which needs them. `fmt` covers everything. `fuzz` runs the fuzzer
+# against a release build of jade-app.
 #
 # The image is pinned: a newer one brings another Mesa, and with it another
 # lavapipe, which the acceptance catalog runs on. Raising it is its own PR,
@@ -99,3 +100,37 @@ jobs:
       - run: cargo doc --no-deps -p jade-app
         env:
           RUSTDOCFLAGS: -D warnings
+
+  # Fixed seeds, so every run takes the same steps (#140). Only a crash or a
+  # hang fails the job: the old rendering path has known findings, and frame
+  # times on a shared runner say little. All findings are reported.
+  fuzz:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      # As in `app`: the headless app renders on lavapipe.
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libvulkan-dev mesa-vulkan-drivers
+      - uses: Swatinem/rust-cache@v2
+      # One at a time: built together, the app would get `debug-socket` from
+      # feature unification whether asked for or not.
+      - run: cargo build --release --locked -p jade-app --features debug-socket
+      - run: cargo build --release --locked -p jade-debug-cli
+      # 100 seeds of 200 steps take about 5 minutes.
+      - name: Fuzz
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          target/release/jade-debug fuzz --seed 1 --runs 100 --steps 200 --crashes-only |
+            tee fuzz-report.txt
+      - name: Report in the run's summary
+        if: always()
+        run: |
+          if [[ -f fuzz-report.txt ]]; then
+            { echo '```'; cat fuzz-report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
