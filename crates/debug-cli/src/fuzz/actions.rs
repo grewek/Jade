@@ -154,6 +154,13 @@ const PIECES: &[&str] = &[
     "<!-- c -->",
 ];
 
+/// Pieces with no Markdown in them: typed into a paragraph, they have to
+/// arrive as they are. All of [`PIECES`] hold too much syntax for that to be
+/// tried often.
+const WORDS: &[&str] = &["a", "word ", "two words ", " ", "é", "漢字 ", "😀"];
+/// How many in a hundred typed texts are made of [`WORDS`] only.
+const PLAIN_PERCENT: u64 = 50;
+
 /// Whole blocks, for the note a run starts with.
 const BLOCKS: &[&str] = &[
     "# A heading",
@@ -228,9 +235,17 @@ const MAX_WINDOW_WIDTH: u32 = 1400;
 /// How far right of the edge a place on it may be: within a row grip.
 const MAX_EDGE: u32 = 4;
 
-fn text(rng: &mut Rng, pieces: u32) -> String {
-    let count = rng.between(1, pieces);
-    (0..count).map(|_| *rng.pick(PIECES)).collect()
+fn text(rng: &mut Rng, from: &[&str], most: u32) -> String {
+    let count = rng.between(1, most);
+    (0..count).map(|_| *rng.pick(from)).collect()
+}
+
+fn typed_text(rng: &mut Rng) -> String {
+    let from = match rng.chance(PLAIN_PERCENT) {
+        true => WORDS,
+        false => PIECES,
+    };
+    text(rng, from, MAX_TYPED_PIECES)
 }
 
 fn spot(rng: &mut Rng) -> Spot {
@@ -279,8 +294,8 @@ pub(super) fn step(rng: &mut Rng, held: &mut bool) -> Step {
 
 fn other_step(rng: &mut Rng, held: bool) -> Step {
     match rng.below(100) {
-        0..30 => Step::Type(text(rng, MAX_TYPED_PIECES)),
-        30..35 => Step::Paste(text(rng, MAX_PASTED_PIECES)),
+        0..30 => Step::Type(typed_text(rng)),
+        30..35 => Step::Paste(text(rng, PIECES, MAX_PASTED_PIECES)),
         35..50 => Step::Key(rng.pick(MOVES)),
         50..62 => Step::Key(rng.pick(EDITS)),
         62..72 => Step::Key(rng.pick(COMMANDS)),
@@ -351,6 +366,21 @@ mod tests {
             }
         }
         assert_eq!(kinds.len(), 9);
+    }
+
+    #[test]
+    fn many_typed_texts_are_plain_words_and_the_rest_still_syntax() {
+        let (_, steps) = run(1);
+        let plain = |text: &str| text.chars().all(|c| WORDS.iter().any(|w| w.contains(c)));
+        let typed: Vec<bool> = steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::Type(text) => Some(plain(text)),
+                _ => None,
+            })
+            .collect();
+        let share = 100 * typed.iter().filter(|&&p| p).count() / typed.len();
+        assert!((45..75).contains(&share), "{share} % plain");
     }
 
     #[test]
