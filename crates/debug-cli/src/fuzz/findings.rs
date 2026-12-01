@@ -7,6 +7,8 @@ use std::fmt::Write as _;
 
 use jade_debug_protocol::SinceMark;
 
+use super::waits::Between;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     /// The app panicked or ended by itself.
@@ -95,6 +97,10 @@ pub(super) struct Findings {
     pub undo_rewound: u32,
     /// Times the saved file was compared.
     pub disk_checks: u32,
+    /// Clock steps with an edit before and after them, and how often they let
+    /// the autosave become due there.
+    pub waits_between: u32,
+    pub saves_between: u32,
 }
 
 fn count(counts: &mut BTreeMap<String, u32>, key: &str) {
@@ -171,6 +177,11 @@ impl Findings {
         }
     }
 
+    pub(super) fn waited(&mut self, between: Between) {
+        self.waits_between += between.steps;
+        self.saves_between += u32::from(between.saved);
+    }
+
     /// A frame over its budget, which is a finding in a release build only.
     pub(super) fn judges_frames(&self) -> bool {
         !self.debug_build
@@ -194,6 +205,7 @@ impl Findings {
              undo checks: {} back to the checkpoint; redo only: {} after dropped steps, \
              {} after undo past the checkpoint\n\
              saved file compared {} times\n\
+             clock steps between two edits: {}, with the autosave due there {} times\n\
              {} different findings",
             self.typed_checked,
             self.typed_skipped,
@@ -201,6 +213,8 @@ impl Findings {
             self.undo_dropped,
             self.undo_rewound,
             self.disk_checks,
+            self.waits_between,
+            self.saves_between,
             self.list.len()
         );
         if self.dropped > 0 {

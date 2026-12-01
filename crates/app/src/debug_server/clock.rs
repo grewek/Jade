@@ -26,12 +26,17 @@ pub(super) fn request(ms: u32) -> Answer {
     let message = match (can_move(), ms > MAX_STEP_MS) {
         (false, _) => "only a headless app's clock can be moved".to_owned(),
         (true, true) => format!("at most {MAX_STEP_MS} ms at once, got {ms}"),
-        (true, false) => {
-            ASKED_MS.store(ms, Ordering::Release);
-            return Answer::Ok;
-        }
+        (true, false) if ask(ms) => return Answer::Ok,
+        (true, false) => "the step asked for before is still to be taken".to_owned(),
     };
     Answer::Error { message }
+}
+
+/// Notes the step down, unless one is waiting: it would be lost untold.
+fn ask(ms: u32) -> bool {
+    ASKED_MS
+        .compare_exchange(0, ms, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
 }
 
 /// The step to take now, by whoever runs the app's loop.

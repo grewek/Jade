@@ -13,6 +13,7 @@ use super::app::{App, Gone, NOTE};
 use super::effects;
 use super::findings::{Findings, Kind, Seen};
 use super::rng::Rng;
+use super::waits::Waits;
 use super::writes::Gestures;
 use crate::render::input_text;
 
@@ -80,6 +81,7 @@ struct Run<'a> {
     state: TextState,
     /// The text at the last checkpoint.
     checkpoint: String,
+    waits: Waits,
     /// What the left button was sent to do in the step being taken.
     gestures: Gestures,
     findings: &'a mut Findings,
@@ -374,26 +376,33 @@ impl Run<'_> {
                 })
             }
             Step::Release => self.release(),
-            Step::Scroll(dy) => {
-                // The middle of the pane, where its name would aim too.
-                let middle = Spot {
-                    x: Across::Share(500),
-                    y: 500,
-                };
-                match self.place(middle)? {
-                    Some(at) => self.input(Command::Scroll {
-                        at: Location::Point(at),
-                        dx: 0.,
-                        dy: *dy as f32,
-                        modifiers: Modifiers::default(),
-                    }),
-                    None => Ok(None),
-                }
+            Step::Scroll(dy) => self.scroll(*dy),
+            Step::Wait(ms) => {
+                self.send(Command::AdvanceClock { ms: *ms })?;
+                self.waits.wait(*ms);
+                Ok(None)
             }
             Step::Resize(width, height) => {
                 self.resize(*width as f32, *height as f32)?;
                 Ok(None)
             }
+        }
+    }
+
+    fn scroll(&mut self, dy: i32) -> Result<Option<InputReport>, Stop> {
+        // The middle of the pane, where its name would aim too.
+        let middle = Spot {
+            x: Across::Share(500),
+            y: 500,
+        };
+        match self.place(middle)? {
+            Some(at) => self.input(Command::Scroll {
+                at: Location::Point(at),
+                dx: 0.,
+                dy: dy as f32,
+                modifiers: Modifiers::default(),
+            }),
+            None => Ok(None),
         }
     }
 
@@ -527,6 +536,7 @@ pub(super) fn run(
         first_frame_next: true,
         state: TextState::default(),
         checkpoint: String::new(),
+        waits: Waits::default(),
         gestures: Gestures::default(),
         findings,
     };
