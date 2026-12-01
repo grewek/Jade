@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 
 use jade_debug_protocol::{
-    Answer, AppState, Button, Command, FRAME_BUDGET_US, FrameSample, InputReport, Location,
+    Answer, AppState, Button, Command, FRAME_BUDGET_US, Fault, FrameSample, InputReport, Location,
     Modifiers, Point, Query, Target, TextState,
 };
 
@@ -82,6 +82,8 @@ struct Run<'a> {
     /// The text at the last checkpoint.
     checkpoint: String,
     waits: Waits,
+    /// The bug the app is given, for the test of the checks.
+    fault: Option<Fault>,
     /// What the left button was sent to do in the step being taken.
     gestures: Gestures,
     findings: &'a mut Findings,
@@ -468,7 +470,8 @@ impl Run<'_> {
         let query = Command::Query { what: Query::Build };
         match self.app.call(query)? {
             Answer::Build { debug } => {
-                self.findings.debug_build = debug;
+                // A frame made slow on purpose has to be judged in any build.
+                self.findings.debug_build = debug && self.fault != Some(Fault::SlowFrame);
                 Ok(())
             }
             other => Err(Stop::Broken(format!("no build type: {other:?}"))),
@@ -493,6 +496,10 @@ impl Run<'_> {
         self.open_note()?;
         self.check()?;
         self.set_checkpoint()?;
+        // After the start, which the fault would otherwise hit first.
+        if let Some(fault) = self.fault {
+            self.send(Command::InjectFault { fault })?;
+        }
         let mut held = false;
         for number in 1..=steps {
             let step = actions::step(rng, &mut held);
@@ -520,7 +527,7 @@ impl Run<'_> {
 pub(super) fn run(
     bin: &Path,
     (seed, steps): (u64, u32),
-    trace: bool,
+    (trace, fault): (bool, Option<Fault>),
     findings: &mut Findings,
 ) -> Result<(), String> {
     let mut rng = Rng::new(seed);
@@ -537,6 +544,7 @@ pub(super) fn run(
         state: TextState::default(),
         checkpoint: String::new(),
         waits: Waits::default(),
+        fault,
         gestures: Gestures::default(),
         findings,
     };

@@ -3,10 +3,10 @@
 use gpui_kit::component::WindowExt;
 use gpui_kit::{App, ClipboardItem, Focusable, WeakEntity, px, size};
 use jade_debug_protocol::{
-    Answer, AppState, Command, EditorState, Event, MAX_TEXT_BYTES, Query, ThemeState, Topic,
+    Answer, AppState, Command, EditorState, Event, Fault, MAX_TEXT_BYTES, Query, ThemeState, Topic,
 };
 
-use super::{input, report};
+use super::{faults, input, report};
 use crate::JadeApp;
 use crate::theme::{Kind, Role, ThemeEngine};
 
@@ -39,6 +39,10 @@ pub(super) fn execute(command: Command, app: &WeakEntity<JadeApp>, cx: &mut App)
         } => super::text_state::query(app, cx),
         Command::MarkHistory => super::text_state::mark_history(app, cx),
         Command::AdvanceClock { ms } => super::clock::request(ms),
+        Command::InjectFault { fault } => {
+            super::faults::arm(fault);
+            Answer::Ok
+        }
         Command::SetTheme { id } => match ThemeEngine::set(&id, cx) {
             Ok(()) => Answer::Ok,
             Err(messages) => error(messages.join("; ")),
@@ -110,6 +114,9 @@ fn resize(width: f32, height: f32, cx: &mut App) -> Answer {
     let Some(handle) = first_window(cx) else {
         return error("no window is open");
     };
+    if faults::is(Fault::IgnoreResize) {
+        return Answer::Ok;
+    }
     let resized = handle.update(cx, |_, window, cx| {
         window.resize(size(px(width), px(height)));
         // The headless platform's resize fires no callback of its own.
@@ -156,7 +163,21 @@ fn inject(command: &Command, app: &WeakEntity<JadeApp>, cx: &mut App) -> Answer 
     }
     let applied = handle.update(cx, |_, window, cx| {
         let before = report::look(app.read(cx), window, cx);
-        let effect = input::apply(command, window, cx)?;
+        let kept = faults::is(Fault::SaveStale)
+            .then(|| editor_text(app.read(cx), cx))
+            .flatten();
+        let mut effect = input::apply(command, window, cx)?;
+        faults::after_input(
+            command,
+            &mut effect,
+            app.read(cx).editor().cloned(),
+            window,
+            cx,
+        );
+        if let Some(text) = kept.filter(|text| editor_text(app.read(cx), cx).as_ref() != Some(text))
+        {
+            faults::edited(text);
+        }
         let after = report::look(app.read(cx), window, cx);
         Ok::<_, String>(report::report(command, effect, before, after))
     });
@@ -166,6 +187,11 @@ fn inject(command: &Command, app: &WeakEntity<JadeApp>, cx: &mut App) -> Answer 
         Ok(Err(message)) => error(message),
         Err(err) => error(format!("window unavailable: {err}")),
     }
+}
+
+fn editor_text(app: &JadeApp, cx: &App) -> Option<String> {
+    app.editor()
+        .map(|editor| editor.read(cx).buffer().text().to_owned())
 }
 
 fn editor_state(app: &WeakEntity<JadeApp>, cx: &mut App) -> Answer {

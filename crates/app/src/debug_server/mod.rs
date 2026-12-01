@@ -11,6 +11,7 @@ pub(crate) mod claim;
 mod client;
 mod clock;
 mod commands;
+pub(crate) mod faults;
 pub(crate) mod frames;
 #[cfg(feature = "debug-socket")]
 pub(crate) mod headless;

@@ -324,9 +324,8 @@ impl JadeApp {
     /// copy) and refreshes the note's cached links.
     pub(super) fn persist_tab(&mut self, ix: usize, cx: &App) {
         let tab = &mut self.tabs[ix];
-        let _ = self
-            .vault
-            .save_note(&tab.note_id, tab.editor.read(cx).buffer().text());
+        let text = debug_server::faults::saved(tab.editor.read(cx).buffer().text());
+        let _ = self.vault.save_note(&tab.note_id, &text);
         tab.dirty = false;
         self.search.mark_stale();
         self.content_generation += 1;
