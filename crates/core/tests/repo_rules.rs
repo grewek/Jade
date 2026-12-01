@@ -31,9 +31,11 @@ const OVERSIZED: &[(&str, usize)] = &[
     ("crates/core/src/vault.rs", 884),
 ];
 
-/// `ARCHITECTURE.md` holds rules and invariants only. Bytes, not lines: the
-/// version that grew into a repair log did so in very long paragraphs.
-const ARCHITECTURE_BYTE_LIMIT: u64 = 16 * 1024;
+/// The documents that hold rules and invariants only. Bytes, not lines: the
+/// version of `ARCHITECTURE.md` that grew into a repair log did so in very
+/// long paragraphs.
+const RULE_DOCS: &[&str] = &["ARCHITECTURE.md", "DEBUG_HARNESS.md"];
+const RULE_DOC_BYTE_LIMIT: u64 = 16 * 1024;
 
 /// The crates the block-type check knows about. A new one must be added here,
 /// and to `NEW_CORE` if it is part of the rendering core.
@@ -126,16 +128,34 @@ fn files_stay_within_the_length_limit() {
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 
+/// What is wrong with rule document `name` of `bytes` bytes, if anything.
+fn rule_doc_problem(name: &str, bytes: u64) -> Option<String> {
+    (bytes > RULE_DOC_BYTE_LIMIT).then(|| {
+        format!(
+            "{name} is {bytes} bytes, limit {RULE_DOC_BYTE_LIMIT}. \
+             It holds rules and invariants only."
+        )
+    })
+}
+
 #[test]
-fn architecture_md_stays_short() {
-    let bytes = fs::metadata(repo_root().join("ARCHITECTURE.md"))
-        .unwrap()
-        .len();
-    assert!(
-        bytes <= ARCHITECTURE_BYTE_LIMIT,
-        "ARCHITECTURE.md is {bytes} bytes, limit {ARCHITECTURE_BYTE_LIMIT}. \
-         It holds rules and invariants only."
-    );
+fn rule_docs_stay_short() {
+    let mut problems = Vec::new();
+    for name in RULE_DOCS {
+        // A missing file is a problem too, so a rename cannot turn the check off.
+        match fs::metadata(repo_root().join(name)) {
+            Ok(meta) => problems.extend(rule_doc_problem(name, meta.len())),
+            Err(error) => problems.push(format!("{name}: {error}")),
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+#[test]
+fn a_rule_doc_over_the_limit_is_named() {
+    assert_eq!(rule_doc_problem("A.md", RULE_DOC_BYTE_LIMIT), None);
+    let problem = rule_doc_problem("A.md", RULE_DOC_BYTE_LIMIT + 1).unwrap();
+    assert!(problem.starts_with("A.md is "), "{problem}");
 }
 
 /// `source` with comments and the contents of string and character literals
