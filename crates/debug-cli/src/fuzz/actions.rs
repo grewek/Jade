@@ -56,6 +56,9 @@ pub(super) enum Step {
     Scroll(i32),
     /// A new window size.
     Resize(u32, u32),
+    /// The app's clock moves on by this many milliseconds, so that what waits
+    /// for time, such as the autosave, can happen between two other steps.
+    Wait(u32),
 }
 
 impl fmt::Display for Step {
@@ -83,6 +86,7 @@ impl fmt::Display for Step {
             Step::Release => f.write_str("release"),
             Step::Scroll(dy) => write!(f, "scroll {dy}"),
             Step::Resize(w, h) => write!(f, "resize {w}x{h}"),
+            Step::Wait(ms) => write!(f, "wait {ms} ms"),
         }
     }
 }
@@ -226,6 +230,10 @@ const MAX_TYPED_PIECES: u32 = 4;
 const MAX_PASTED_PIECES: u32 = 12;
 const MAX_NOTE_BLOCKS: u32 = 14;
 const MAX_SCROLL: u32 = 900;
+/// How many in a hundred steps move the clock on, and by how much at most:
+/// the autosave is due after half of that.
+const WAIT_PERCENT: u64 = 4;
+const MAX_WAIT_MS: u32 = 1000;
 /// The sidebars do not give way, so below about 570 px the editor has no width
 /// at all (#142): the narrowest windows go a little under that.
 const MIN_WINDOW_WIDTH: u32 = 500;
@@ -293,6 +301,9 @@ pub(super) fn step(rng: &mut Rng, held: &mut bool) -> Step {
 }
 
 fn other_step(rng: &mut Rng, held: bool) -> Step {
+    if rng.chance(WAIT_PERCENT) {
+        return Step::Wait(rng.between(0, MAX_WAIT_MS));
+    }
     match rng.below(100) {
         0..30 => Step::Type(typed_text(rng)),
         30..35 => Step::Paste(text(rng, PIECES, MAX_PASTED_PIECES)),
@@ -362,10 +373,26 @@ mod tests {
                 Step::Resize(width, _) => {
                     assert!((MIN_WINDOW_WIDTH..=MAX_WINDOW_WIDTH).contains(width));
                 }
+                Step::Wait(ms) => assert!(*ms <= MAX_WAIT_MS),
                 Step::Key(_) | Step::Release => {}
             }
         }
-        assert_eq!(kinds.len(), 9);
+        assert_eq!(kinds.len(), 10);
+    }
+
+    #[test]
+    fn a_few_steps_move_the_clock_some_far_enough_to_save() {
+        let (_, steps) = run(1);
+        let waits: Vec<u32> = steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::Wait(ms) => Some(*ms),
+                _ => None,
+            })
+            .collect();
+        let share = 100 * waits.len() / steps.len();
+        assert!((2..8).contains(&share), "{share} % waits");
+        assert!(waits.iter().any(|&ms| ms < 500) && waits.iter().any(|&ms| ms > 500));
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod findings;
 mod rng;
 mod run;
 mod typed;
+mod waits;
 mod writes;
 
 use std::path::PathBuf;

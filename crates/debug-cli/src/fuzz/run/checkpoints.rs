@@ -95,6 +95,7 @@ impl Run<'_> {
     pub(super) fn checkpoint(&mut self) -> Result<(), Stop> {
         self.check_saved()?;
         self.check_undo()?;
+        self.waits.checkpoint();
         self.set_checkpoint()
     }
 }

@@ -82,6 +82,10 @@ impl Run<'_> {
     /// What the step just taken did to the text.
     pub(super) fn check_writes(&mut self, step: &Step) -> Result<(), Stop> {
         let after = self.text_state()?;
+        if after.revision != self.state.revision {
+            let between = self.waits.edit();
+            self.findings.waited(between);
+        }
         if !effects::is_edit(step) {
             match writes::judge(&self.state, &after, self.gestures) {
                 Ok(allowed) => {

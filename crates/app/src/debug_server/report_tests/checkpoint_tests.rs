@@ -47,6 +47,19 @@ fn a_checkpoint_ends_the_undo_group(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_second_clock_step_does_not_replace_one_not_yet_taken(cx: &mut TestAppContext) {
+    let app = open(cx, "text");
+    let app = app.app.downgrade();
+    // Without the app's loop between them, which takes the step.
+    let mut ask = |ms| cx.update(|cx| execute(Command::AdvanceClock { ms }, &app, cx));
+    assert_eq!(ask(10), Answer::Ok);
+    let second = ask(20);
+    assert!(matches!(second, Answer::Error { .. }), "{second:?}");
+    let taken = crate::debug_server::clock::take_step();
+    assert_eq!(taken, Some(std::time::Duration::from_millis(10)));
+}
+
+#[gpui_kit::test]
 fn the_clock_does_not_jump_too_far(cx: &mut TestAppContext) {
     let mut app = open(cx, "text");
     let answer = app.run(cx, Command::AdvanceClock { ms: u32::MAX });
