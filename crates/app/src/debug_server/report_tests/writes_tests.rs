@@ -132,9 +132,9 @@ fn the_restore_widths_button_names_itself(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn keys_name_no_control_and_the_query_says_where_typing_goes_in_as_it_is(cx: &mut TestAppContext) {
+fn keys_name_no_control_and_the_query_says_what_typing_would_replace(cx: &mut TestAppContext) {
     let (mut app, before) = start(cx, "plain words\n\n- a list item");
-    assert!(before.types_literally);
+    assert_eq!((before.selection, &before.typing_rewrite), (None, &None));
     app.input(cx, key("delete"));
     let after = text_state(&mut app, cx);
     assert!(after.written_by.is_empty(), "{after:?}");
@@ -142,8 +142,21 @@ fn keys_name_no_control_and_the_query_says_where_typing_goes_in_as_it_is(cx: &mu
     assert_eq!(after.len, before.len - 1);
 
     app.input(cx, chord("right", false, true));
-    assert!(!text_state(&mut app, cx).types_literally, "a selection");
+    let selected = text_state(&mut app, cx);
+    assert_eq!(selected.selection, Some((after.cursor, after.cursor + 1)));
+    assert_eq!(selected.typing_rewrite, None);
     app.input(cx, key("down"));
     app.input(cx, key("down"));
-    assert!(!text_state(&mut app, cx).types_literally, "a list item");
+    let in_the_list = text_state(&mut app, cx);
+    assert_eq!(in_the_list.typing_rewrite, None);
+}
+
+#[gpui_kit::test]
+fn the_query_says_where_typing_adds_a_line_around_the_text(cx: &mut TestAppContext) {
+    let (mut app, _) = start(cx, "::: columns\n\n---\n\n:::");
+    // The first column has no line between its markers.
+    app.input(cx, key("down"));
+    let state = text_state(&mut app, cx);
+    let rewrite = state.typing_rewrite.clone().unwrap_or_default();
+    assert!(rewrite.contains("V-4"), "{state:?}");
 }

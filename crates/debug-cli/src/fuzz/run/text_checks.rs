@@ -1,12 +1,17 @@
 //! The checks that read the note's text around a step: typed text arrives
 //! whole, and a step that is no edit does not write.
 
+use std::ops::Range;
+
 use jade_debug_protocol::{Answer, Command, MAX_TEXT_BYTES, Query, TextState};
 
 use super::super::actions::Step;
 use super::super::findings::Kind;
 use super::super::{effects, typed, writes};
 use super::{Run, Stop};
+
+/// A note's text and the bytes of it that typing is to replace.
+pub(super) type Typing = (String, Range<usize>);
 
 impl Run<'_> {
     pub(super) fn text_state(&mut self) -> Result<TextState, Stop> {
@@ -43,34 +48,38 @@ impl Run<'_> {
         }
     }
 
-    /// The text and caret `step` types into, where what it types has to arrive
-    /// whole; counts the `type` steps checked and left out.
-    pub(super) fn before_typing(&mut self, step: &Step) -> Result<Option<(String, usize)>, Stop> {
+    /// The text `step` types into and what it replaces there, where what it
+    /// types has to arrive whole; counts the `type` steps checked and, by the
+    /// reason, those left out.
+    pub(super) fn before_typing(&mut self, step: &Step) -> Result<Option<Typing>, Stop> {
         let Step::Type(typed) = step else {
             return Ok(None);
         };
-        if !(typed::is_literal(typed) && self.state.types_literally) {
-            self.findings.typed_skipped += 1;
+        let left_out = match (typed::is_literal(typed), &self.state.typing_rewrite) {
+            (false, _) => Some("a character in the text may be rewritten".to_owned()),
+            (true, rewrite) => rewrite.clone(),
+        };
+        if let Some(reason) = left_out {
+            self.findings.typed_left_out(&reason);
             return Ok(None);
         }
         self.findings.typed_checked += 1;
-        Ok(Some((self.read_text()?, self.state.cursor)))
+        let cursor = self.state.cursor;
+        let (start, end) = self.state.selection.unwrap_or((cursor, cursor));
+        Ok(Some((self.read_text()?, start..end)))
     }
 
-    pub(super) fn check_typed(
-        &mut self,
-        step: &Step,
-        before: Option<(String, usize)>,
-    ) -> Result<(), Stop> {
-        let (Step::Type(typed), Some((before, caret))) = (step, before) else {
+    pub(super) fn check_typed(&mut self, step: &Step, before: Option<Typing>) -> Result<(), Stop> {
+        let (Step::Type(typed), Some((before, replaced))) = (step, before) else {
             return Ok(());
         };
         // Its `written_by` is lost, which an edit's may be.
         let caret_after = self.text_state()?.cursor;
         let after = self.read_text()?;
-        if let Some(fault) = typed::fault((&before, caret), typed, (&after, caret_after)) {
+        let start = (&*before, replaced.clone());
+        if let Some(fault) = typed::fault(start, typed, (&after, caret_after)) {
             self.note_down(&format!(
-                "typed at byte {caret} of {}; now {} bytes, caret {caret_after}",
+                "typed over bytes {replaced:?} of {}; now {} bytes, caret {caret_after}",
                 before.len(),
                 after.len()
             ));

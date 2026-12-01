@@ -87,9 +87,10 @@ pub(super) struct Findings {
     pub excuses: BTreeMap<String, u32>,
     /// How often each exception let a step that is no edit write.
     pub writes: BTreeMap<String, u32>,
-    /// `type` steps checked for arriving whole, and left out.
+    /// `type` steps checked for arriving whole, and left out by reason.
+    /// The reasons are shown, so that one given too freely stands out.
     pub typed_checked: u32,
-    pub typed_skipped: u32,
+    pub typed_skipped: BTreeMap<String, u32>,
     /// Undo checks back to the checkpoint, and the weaker ones where steps
     /// were dropped or undone past it.
     pub undo_full: u32,
@@ -165,6 +166,10 @@ impl Findings {
         count(&mut self.excuses, reason);
     }
 
+    pub(super) fn typed_left_out(&mut self, reason: &str) {
+        count(&mut self.typed_skipped, reason);
+    }
+
     pub(super) fn allowed_write(&mut self, write: &str) {
         count(&mut self.writes, write);
     }
@@ -208,7 +213,7 @@ impl Findings {
              clock steps between two edits: {}, with the autosave due there {} times\n\
              {} different findings",
             self.typed_checked,
-            self.typed_skipped,
+            self.typed_skipped.values().sum::<u32>(),
             self.undo_full,
             self.undo_dropped,
             self.undo_rewound,
@@ -237,6 +242,11 @@ impl Findings {
                 let _ = write!(out, "\n    {step}");
             }
         }
+        section(
+            &mut out,
+            "type steps left out, by reason",
+            &self.typed_skipped,
+        );
         section(
             &mut out,
             "writes by steps that are no edit, by what allows them",
@@ -303,15 +313,16 @@ mod tests {
     fn the_report_counts_the_allowed_writes_and_the_typed_steps() {
         let mut found = Findings {
             typed_checked: 4,
-            typed_skipped: 9,
             ..Default::default()
         };
+        (0..9).for_each(|_| found.typed_left_out("composing"));
         found.allowed_write("task checkbox: approved");
         let report = found.report();
         assert!(
             report.contains("type steps: 4 checked for arriving whole, 9 left out"),
             "{report}"
         );
+        assert!(report.contains("     9  composing"), "{report}");
         assert!(
             report.ends_with("     1  task checkbox: approved"),
             "{report}"

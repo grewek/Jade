@@ -487,9 +487,11 @@ pub struct TextState {
     /// empties it.
     pub written_by: Vec<String>,
     pub cursor: usize,
-    /// The caret is in a plain paragraph, with no selection and no IME
-    /// composition: typed text goes in as it is.
-    pub types_literally: bool,
+    /// The selected bytes, which typed text replaces.
+    pub selection: Option<(usize, usize)>,
+    /// Why the editor would rewrite text typed now; `None` where it goes in
+    /// as it is.
+    pub typing_rewrite: Option<String>,
     /// The steps there are to undo.
     pub undo_depth: usize,
     /// How far back the checkpoint of [`Command::MarkHistory`] is; without
