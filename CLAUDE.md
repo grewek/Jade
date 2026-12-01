@@ -48,7 +48,7 @@ The editor's layout core moves from lines to blocks (#130, milestone "Rendering 
 
 Automatic checks (#130 §10). The tests are in `crates/core/tests/repo_rules.rs`: `cargo test -p jade-core --test repo_rules`.
 - **File length:** at most 800 lines per `.rs` file. Files that were already longer are listed in `OVERSIZED` and may not grow; never add one.
-- **`ARCHITECTURE.md`:** at most 16 KiB.
+- **`ARCHITECTURE.md` and `DEBUG_HARNESS.md`:** at most 16 KiB each; a missing one fails too.
 - **Block types:** in the new core (`crates/layout/src`, `text_editor/v2/`), only code under `blocks/` may name one in an identifier. Comments, strings and tests may.
 - **PR size:** CI warns on a PR into `develop` above ~500 changed production lines. Locally, after committing: `.github/scripts/pr-size.sh origin/develop`.
 - **Paint is read-only:** no check yet.
