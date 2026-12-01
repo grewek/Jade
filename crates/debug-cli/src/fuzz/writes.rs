@@ -21,7 +21,7 @@ struct Exception {
     /// As the app names it where it writes.
     control: &'static str,
     on: On,
-    /// What allows it: a `SPEC.md` rule, else the maintainer's approval.
+    /// The `SPEC.md` rule that allows it.
     why: &'static str,
 }
 
@@ -29,19 +29,18 @@ const fn allows(control: &'static str, on: On, why: &'static str) -> Exception {
     Exception { control, on, why }
 }
 
-const APPROVED: &str = "approved by the maintainer (#185; SPEC rule: #193)";
+const CHECKBOX: &str = "task checkbox";
 
-/// The only ways a step that is not an edit may write. A new entry needs a
-/// `SPEC.md` rule or the maintainer's approval.
+/// The only ways a step that is not an edit may write (`SPEC.md` §10.3). A new
+/// entry needs a rule there or the maintainer's approval.
 const ALLOWED: &[Exception] = &[
-    allows("task checkbox", On::Press, APPROVED),
-    allows("table add button", On::Press, APPROVED),
-    allows("table grip drag", On::Release, APPROVED),
-    allows("restore widths button", On::Press, APPROVED),
-    allows("column divider drag", On::Release, "SPEC L-10, L-11"),
-    // L-5 and L-6 describe the menu commands; the buttons were approved.
-    allows("add column button", On::Press, "SPEC L-5 (#185)"),
-    allows("unwrap columns button", On::Press, "SPEC L-6 (#185)"),
+    allows(CHECKBOX, On::Press, "SPEC C-1"),
+    allows("table add button", On::Press, "SPEC C-2, C-3"),
+    allows("table grip drag", On::Release, "SPEC C-4, C-5"),
+    allows("add column button", On::Press, "SPEC C-6"),
+    allows("unwrap columns button", On::Press, "SPEC C-7"),
+    allows("column divider drag", On::Release, "SPEC C-8 (L-10, L-11)"),
+    allows("restore widths button", On::Press, "SPEC C-9"),
 ];
 
 fn exception(control: &str, gestures: Gestures) -> Option<&'static Exception> {
@@ -84,6 +83,11 @@ pub(super) fn judge(
     // One name stands for one edit, so a second write cannot hide behind it.
     if (allowed.len() as u64) < edits {
         return Err("wrote without naming a control".into());
+    }
+    // C-1: the box changes its mark "and nothing else".
+    let only_boxes = after.written_by.iter().all(|c| c == CHECKBOX);
+    if only_boxes && before.len != after.len {
+        return Err("changed the text's length through the task checkbox".into());
     }
     Ok(allowed)
 }
@@ -144,7 +148,7 @@ mod tests {
     fn a_named_control_may_write_on_its_own_gesture_only() {
         let ticked = state(1, 4, 11, &["task checkbox"]);
         let allowed = judge(&state(1, 3, 10, &[]), &ticked, PRESS);
-        assert_eq!(allowed, Ok(vec![format!("task checkbox: {APPROVED}")]));
+        assert_eq!(allowed, Ok(vec!["task checkbox: SPEC C-1".to_owned()]));
         for gestures in [RELEASE, NEITHER] {
             assert!(fault(ticked.clone(), gestures).is_some());
         }
@@ -152,6 +156,23 @@ mod tests {
         assert_eq!(fault(dragged.clone(), RELEASE), None);
         assert!(fault(dragged, PRESS).is_some());
         assert!(fault(state(1, 4, 11, &["something new"]), PRESS).is_some());
+    }
+
+    #[test]
+    fn the_task_checkbox_may_not_change_the_length() {
+        let longer = TextState {
+            len: 1,
+            ..state(1, 4, 11, &[CHECKBOX])
+        };
+        assert_eq!(
+            fault(longer.clone(), PRESS).as_deref(),
+            Some("changed the text's length through the task checkbox")
+        );
+        let added = TextState {
+            written_by: vec!["table add button".to_owned()],
+            ..longer
+        };
+        assert_eq!(fault(added, PRESS), None);
     }
 
     #[test]
