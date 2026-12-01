@@ -92,6 +92,48 @@ pub const MAX_PROBLEMS: usize = 20;
 /// Longest a problem's text gets, in bytes, so a full reply fits in a line.
 pub const MAX_PROBLEM_BYTES: usize = 300;
 
+/// A bug the app can be made to have, to prove that the fuzzer's checks see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fault {
+    /// The `left` key never arrives.
+    DropKey,
+    /// The middle character of a typed text is lost.
+    DropTypedChar,
+    /// No typed character arrives.
+    LoseText,
+    /// The `right` key, which only moves, also writes.
+    WriteOnMove,
+    /// One undo takes two steps back.
+    UndoSkips,
+    /// Redo does nothing.
+    RedoDead,
+    /// Backspace does nothing in the middle of a note.
+    DeadBackspace,
+    /// A save writes other text than the editor's.
+    SaveAltered,
+    /// A save writes the text from before the last edit.
+    SaveStale,
+    /// The `down` key takes the focus away.
+    LoseFocus,
+    /// The invariants query finds a problem.
+    BrokenInvariant,
+    /// Every editor frame is over budget.
+    SlowFrame,
+    /// A resize leaves the window as it is.
+    IgnoreResize,
+    /// The pointer reaches no element.
+    PointerLost,
+    /// The editor takes no press.
+    UnclaimedPress,
+    /// The wheel does not scroll.
+    StuckScroll,
+    /// The next input panics.
+    Panic,
+    /// The next input never returns.
+    Hang,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
@@ -217,6 +259,10 @@ pub enum Command {
     ReadEditorText {
         start: usize,
         len: usize,
+    },
+    /// Gives the app `fault` from now on. Only one is armed at a time.
+    InjectFault {
+        fault: Fault,
     },
     /// Closes the app cleanly (flushing the open note) after replying.
     Quit,

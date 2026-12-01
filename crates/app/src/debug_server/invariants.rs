@@ -2,9 +2,10 @@
 //! the frames since the last such query.
 
 use gpui_kit::{App, WeakEntity};
-use jade_debug_protocol::{Answer, MAX_PROBLEM_BYTES, MAX_PROBLEMS};
+use jade_debug_protocol::{Answer, Fault, MAX_PROBLEM_BYTES, MAX_PROBLEMS};
 
 use super::commands::first_window;
+use super::faults;
 use crate::JadeApp;
 use crate::text_editor::take_problems;
 
@@ -31,6 +32,9 @@ pub(super) fn query(app: &WeakEntity<JadeApp>, cx: &mut App) -> Answer {
             };
         }
     };
+    if faults::is(Fault::BrokenInvariant) {
+        problems.push("injected fault: a broken invariant".into());
+    }
     reply(problems)
 }
 

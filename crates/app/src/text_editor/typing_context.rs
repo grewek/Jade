@@ -2,9 +2,20 @@
 //! socket's text-state query. Everywhere else typed text has to go into the
 //! note byte for byte.
 
+#[cfg(any(test, feature = "debug-socket"))]
+use gpui_kit::{Context, Window};
+
 use super::Editor;
 
 impl Editor {
+    /// An edit that no input asked for and that names no control: the debug
+    /// socket's write fault.
+    #[cfg(any(test, feature = "debug-socket"))]
+    pub(crate) fn write_as_a_fault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.buffer.cursor();
+        self.replace_in_buffer(at..at, "x", window, cx);
+    }
+
     /// Whether typed text goes into a table cell, asked the way the typing
     /// path asks it.
     pub(crate) fn types_into_table_cell(&self) -> bool {

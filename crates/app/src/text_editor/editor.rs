@@ -771,7 +771,9 @@ impl Editor {
                     if old_cursor == 0 {
                         crate::debug_server::claim::unchanged("at the start of the note");
                     }
-                    self.buffer.delete_backward();
+                    if !crate::debug_server::faults::keeps_char(old_cursor, self.buffer.text()) {
+                        self.buffer.delete_backward();
+                    }
                     let new_cursor = self.buffer.cursor();
                     if new_cursor != old_cursor {
                         self.record_edit(

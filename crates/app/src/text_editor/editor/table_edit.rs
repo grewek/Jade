@@ -205,7 +205,7 @@ impl Editor {
     }
 
     /// Replaces `range` with `text`, as one edit.
-    pub(super) fn replace_in_buffer(
+    pub(in crate::text_editor) fn replace_in_buffer(
         &mut self,
         range: Range<usize>,
         text: &str,

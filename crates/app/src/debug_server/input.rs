@@ -9,9 +9,9 @@ use gpui_kit::{
     Window, point, px,
 };
 use jade_debug_protocol as proto;
-use jade_debug_protocol::{Command, Location};
+use jade_debug_protocol::{Command, Fault, Location};
 
-use super::{claim, targets};
+use super::{claim, faults, targets};
 
 const MAX_CLICK_COUNT: u8 = 3;
 const MAX_DRAG_STEPS: u8 = 100;
@@ -49,6 +49,7 @@ pub(super) fn apply(
     // A claim or reason left by real input would count for this command.
     claim::take();
     claim::take_reason();
+    faults::before_input();
     let mut injector = Injector {
         window,
         cx,
@@ -103,8 +104,12 @@ struct Injector<'a> {
 impl Injector<'_> {
     fn run(&mut self, command: &Command) -> Result<(), String> {
         match command {
-            Command::Type { text } => text.chars().for_each(|c| self.type_char(c)),
-            Command::Key { key, modifiers } => self.press_key(key, to_modifiers(*modifiers))?,
+            Command::Type { text } => self.type_text(text),
+            Command::Key { key, modifiers } => {
+                for _ in 0..faults::presses(key, *modifiers) {
+                    self.press_key(key, to_modifiers(*modifiers))?;
+                }
+            }
             Command::MouseMove {
                 at,
                 pressed,
@@ -193,6 +198,15 @@ impl Injector<'_> {
         let up = PlatformInput::KeyUp(KeyUpEvent { keystroke });
         self.window.dispatch_event(up, self.cx);
         Ok(())
+    }
+
+    fn type_text(&mut self, text: &str) {
+        let lost = faults::lost_char(text);
+        for (index, c) in text.chars().enumerate() {
+            if !faults::is(Fault::LoseText) && lost != Some(index) {
+                self.type_char(c);
+            }
+        }
     }
 
     /// Enter and Tab go bare (the editor handles them as keys, and
@@ -340,12 +354,15 @@ impl Injector<'_> {
         // A wheel event leaves the input modality alone, and after a key
         // nothing counts as hovered; a pointer move first changes that.
         self.arrive(at, modifiers)?;
-        self.dispatch(PlatformInput::ScrollWheel(ScrollWheelEvent {
+        let wheel = ScrollWheelEvent {
             position: to_point(at)?,
             delta: ScrollDelta::Pixels(point(px(dx), px(dy))),
             modifiers: to_modifiers(modifiers),
             ..Default::default()
-        }));
+        };
+        if !faults::is(Fault::StuckScroll) {
+            self.dispatch(PlatformInput::ScrollWheel(wheel));
+        }
         self.note_receiver();
         Ok(())
     }

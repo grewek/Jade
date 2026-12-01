@@ -102,6 +102,7 @@ pub(crate) fn finish(clock: Option<FrameClock>, render_us: u32) {
     let Some(clock) = clock else {
         return;
     };
+    super::faults::before_frame_ends();
     let paint_us = micros_since(Some(clock.start));
     let sample = match HISTORY.lock() {
         Ok(mut history) => history.record(clock.frame, clock.start, render_us, paint_us),
