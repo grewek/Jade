@@ -492,6 +492,9 @@ pub struct TextState {
     /// Why the editor would rewrite text typed now; `None` where it goes in
     /// as it is.
     pub typing_rewrite: Option<String>,
+    /// Whether typed text goes into a table cell, which rewrites some
+    /// characters (`SPEC.md` E-7).
+    pub in_table_cell: bool,
     /// The steps there are to undo.
     pub undo_depth: usize,
     /// How far back the checkpoint of [`Command::MarkHistory`] is; without

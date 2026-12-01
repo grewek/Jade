@@ -55,10 +55,9 @@ impl Run<'_> {
         let Step::Type(typed) = step else {
             return Ok(None);
         };
-        let left_out = match (typed::is_literal(typed), &self.state.typing_rewrite) {
-            (false, _) => Some("a character in the text may be rewritten".to_owned()),
-            (true, rewrite) => rewrite.clone(),
-        };
+        let left_out = typed::left_out(typed, self.state.in_table_cell)
+            .map(str::to_owned)
+            .or_else(|| self.state.typing_rewrite.clone());
         if let Some(reason) = left_out {
             self.findings.typed_left_out(&reason);
             return Ok(None);

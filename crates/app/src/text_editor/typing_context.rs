@@ -5,9 +5,16 @@
 use super::Editor;
 
 impl Editor {
+    /// Whether typed text goes into a table cell, asked the way the typing
+    /// path asks it.
+    pub(crate) fn types_into_table_cell(&self) -> bool {
+        let cursor = self.buffer.cursor();
+        self.cell_input(cursor..cursor, "").is_some()
+    }
+
     /// Why text typed now would not just replace the selection; `None` where it
-    /// would. A table cell's escapes are not listed: they only change
-    /// characters that the fuzzer leaves out anyway.
+    /// would. A table cell's escapes are not listed: they depend on the typed
+    /// text ([`Self::types_into_table_cell`]).
     pub(crate) fn typing_rewrite(&self) -> Option<&'static str> {
         if self.marked_range.is_some() {
             return Some("an input method is composing");

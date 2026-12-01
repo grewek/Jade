@@ -3,17 +3,18 @@
 
 use std::ops::Range;
 
-/// A typed text with one of these is not checked: they are keys of their own
-/// (`\n`, `\t`), or an editor may close or rewrite them (brackets, quotes,
-/// code and formula marks). In a table cell, `SPEC.md` E-7 rewrites the pipe,
-/// line breaks and tabs; all of them are listed.
-const REWRITTEN: &[char] = &[
-    '\n', '\t', '(', ')', '[', ']', '{', '}', '<', '>', '"', '\'', '`', '$', '|',
-];
-
-/// Whether `typed` is to go into a plain paragraph byte for byte.
-pub(super) fn is_literal(typed: &str) -> bool {
-    !typed.is_empty() && !typed.contains(REWRITTEN)
+/// Why `typed` is not to go into the note byte for byte; `None` where it is.
+/// Only what a `SPEC.md` rule rewrites is left out.
+pub(super) fn left_out(typed: &str, in_table_cell: bool) -> Option<&'static str> {
+    if typed.contains('\n') {
+        Some("a line break is the Enter key (SPEC P-OPEN-1a, E-7)")
+    } else if typed.contains('\t') {
+        Some("a tab is a key of its own (SPEC E-5, E-7)")
+    } else if in_table_cell && typed.contains('|') {
+        Some("a pipe in a table cell is written escaped (SPEC E-7)")
+    } else {
+        None
+    }
 }
 
 /// What is wrong after typing `typed` with `replaced` of `before` selected;
@@ -76,10 +77,14 @@ mod tests {
     }
 
     #[test]
-    fn texts_that_may_be_rewritten_are_left_out() {
-        assert!(is_literal("two words é 漢字 # - * _ ~ \\"));
-        for text in ["", "a\n", "\t", "[[", "$", "`", "a|b", "<br>", "(", "\""] {
-            assert!(!is_literal(text), "{text:?}");
+    fn only_what_a_spec_rule_rewrites_is_left_out() {
+        let marks = "([{<>}]) \"' `$ [[ <br> é 漢字 # - * _ ~ \\";
+        for in_cell in [false, true] {
+            assert_eq!(left_out(marks, in_cell), None);
+            assert!(left_out("a\n", in_cell).is_some());
+            assert!(left_out("\t", in_cell).is_some());
         }
+        assert_eq!(left_out("a|b", false), None);
+        assert!(left_out("a|b", true).is_some());
     }
 }
