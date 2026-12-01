@@ -5,19 +5,21 @@ use std::path::Path;
 
 use jade_debug_protocol::{
     Answer, AppState, Button, Command, FRAME_BUDGET_US, Fault, FrameSample, InputReport, Location,
-    Modifiers, Point, Query, Target, TextState,
+    Modifiers, NO_PLACE, Point, Query, Target, TextState,
 };
 
 use super::actions::{Across, Spot, Step};
 use super::app::{App, Gone, NOTE};
 use super::effects;
 use super::findings::{Findings, Kind, Seen, Target as Sought};
+use super::scenario::Noted;
 use super::script::Script;
 use super::waits::Waits;
 use super::writes::Gestures;
 use crate::render::input_text;
 
 mod checkpoints;
+mod rewritten;
 mod text_checks;
 
 /// How the app's error for typed text that reached nothing starts.
@@ -59,6 +61,8 @@ pub(super) struct How<'a> {
     pub until: Option<&'a Sought>,
     /// Say nothing about new findings: a replay has seen them all before.
     pub quiet: bool,
+    /// Note what each step came to, which asks the app more than a run does.
+    pub note: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -100,6 +104,15 @@ struct Run<'a> {
     waits: Waits,
     /// What the left button was sent to do in the step being taken.
     gestures: Gestures,
+    /// Where the step being taken put the pointer.
+    pointer: Option<Point>,
+    /// The step being taken sent nothing.
+    unsent: bool,
+    /// The fuzzer acted on its own during the step being taken.
+    helped: bool,
+    /// How many steps the last checkpoint undid.
+    undone: usize,
+    noted: Vec<Noted>,
     findings: &'a mut Findings,
 }
 
@@ -201,6 +214,13 @@ impl Run<'_> {
                 self.note_down(&input_text(&report));
                 Ok(Some(report))
             }
+            // A rewritten script may name a place this app does not have: the
+            // run then goes on, and counts as one the fuzzer had to help.
+            Answer::Error { message } if message.starts_with(NO_PLACE) => {
+                self.note_down(&message);
+                self.helped = true;
+                Ok(None)
+            }
             Answer::Error { message } if message.starts_with(TEXT_LOST) => {
                 self.note_down(&message);
                 self.record(Kind::Effect, TEXT_LOST);
@@ -231,7 +251,9 @@ impl Run<'_> {
         if point.is_none() {
             self.note_down(NO_WIDTH);
             self.findings.excuse(NO_WIDTH);
+            self.unsent = true;
         }
+        self.pointer = point;
         Ok(point)
     }
 
@@ -255,6 +277,7 @@ impl Run<'_> {
         let Some(held) = self.held.take() else {
             // Its press was not sent, or the fuzzer has let go already.
             self.note_down("not sent: the button is up");
+            self.unsent = true;
             return Ok(None);
         };
         let on_the_pane = self.pane()?.is_some_and(|pane| contains(&pane, held.at));
@@ -290,17 +313,20 @@ impl Run<'_> {
         let mut state = self.app_state()?;
         let left = state.dialog_open || state.note.as_deref() != Some(NOTE);
         if state.dialog_open {
+            self.helped = true;
             self.note_down("fuzzer: close the dialog");
             self.input(key("escape"))?;
             state = self.app_state()?;
         }
         if state.note.as_deref() != Some(NOTE) || state.dialog_open {
+            self.helped = true;
             return self.open_note();
         }
         if !self.editor_focused()? {
             if !left {
                 self.record(Kind::Focus, "the editor lost the focus");
             }
+            self.helped = true;
             self.focus_editor()?;
         }
         Ok(())
@@ -368,6 +394,7 @@ impl Run<'_> {
             Step::Press(at) => {
                 if self.held.is_some() {
                     self.note_down(BUTTON_DOWN);
+                    self.unsent = true;
                     return Ok(None);
                 }
                 let Some(at) = self.place(*at)? else {
@@ -402,6 +429,7 @@ impl Run<'_> {
                 self.waits.wait(*ms);
                 Ok(None)
             }
+            Step::ClickText { .. } | Step::DragText { .. } => self.perform_in_text(step),
             Step::Checkpoint => {
                 self.checkpoint()?;
                 Ok(None)
@@ -505,6 +533,7 @@ impl Run<'_> {
         // The fuzzer's own: there is no step of the app's to judge.
         if *step == Step::Checkpoint {
             self.perform(step)?;
+            self.keep_note(step)?;
             return self.check();
         }
         let typing = self.before_typing(step)?;
@@ -512,10 +541,24 @@ impl Run<'_> {
         if let Some(report) = self.perform(step)? {
             self.judge(step, &report);
         }
+        self.keep_note(step)?;
         self.check_typed(step, typing)?;
         self.return_to_the_note()?;
+        if self.helped
+            && let Some(noted) = self.noted.last_mut()
+        {
+            *noted = Noted::Helped;
+        }
         self.check_writes(step)?;
         self.check()
+    }
+
+    fn keep_note(&mut self, step: &Step) -> Result<(), Stop> {
+        if self.how.note {
+            let noted = self.what_came_of(step)?;
+            self.noted.push(noted);
+        }
+        Ok(())
     }
 
     fn found(&self) -> bool {
@@ -549,22 +592,32 @@ impl Run<'_> {
                 eprintln!("seed {} step {}: {step}", self.seed, self.step);
             }
             self.taken += 1;
+            (self.pointer, self.unsent, self.helped) = (None, false, false);
             self.take(step)?;
         }
         Ok(())
     }
 }
 
+/// What a run came to, besides its findings.
+#[derive(Debug, Default)]
+pub(super) struct Ran {
+    /// How many of the script's steps were taken.
+    pub taken: usize,
+    /// With [`How::note`], one per step that was performed to its end.
+    pub noted: Vec<Noted>,
+}
+
 /// Runs `script` on a new app and adds what is wrong to `findings`, as found
-/// in the run of `seed`. A crash or hang ends the run. Returns how many of the
-/// script's steps were taken. `Err` means the fuzzer itself failed.
+/// in the run of `seed`. A crash or hang ends the run. `Err` means the fuzzer
+/// itself failed.
 pub(super) fn run(
     bin: &Path,
     seed: u64,
     script: &Script,
     how: How<'_>,
     findings: &mut Findings,
-) -> Result<usize, String> {
+) -> Result<Ran, String> {
     let mut run = Run {
         app: App::start(bin, &script.note(), seed)?,
         seed,
@@ -579,6 +632,11 @@ pub(super) fn run(
         checkpoint: String::new(),
         waits: Waits::default(),
         gestures: Gestures::default(),
+        pointer: None,
+        unsent: false,
+        helped: false,
+        undone: 0,
+        noted: Vec::new(),
         findings,
     };
     let gone = match run.steps(&script.steps) {
@@ -589,6 +647,7 @@ pub(super) fn run(
                 step,
                 taken,
                 trail,
+                noted,
                 findings,
                 ..
             } = run;
@@ -600,7 +659,7 @@ pub(super) fn run(
                     trail: trail.into(),
                 });
             }
-            return Ok(taken);
+            return Ok(Ran { taken, noted });
         }
         Err(Stop::Broken(why)) => {
             return Err(format!("seed {seed} step {}: {why}", run.step));
@@ -609,7 +668,10 @@ pub(super) fn run(
     };
     let (kind, text) = describe(&gone);
     run.record(kind, text);
-    Ok(run.taken)
+    Ok(Ran {
+        taken: run.taken,
+        noted: run.noted,
+    })
 }
 
 fn describe(gone: &Gone) -> (Kind, &str) {

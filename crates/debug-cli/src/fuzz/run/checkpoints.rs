@@ -62,6 +62,7 @@ impl Run<'_> {
         let before = self.read_text()?;
         let (steps, to_checkpoint) = plan(state.since_mark, state.undo_depth);
         self.findings.undo_check(state.since_mark);
+        self.undone = steps;
         self.note_down(&format!("fuzzer: undo {steps} steps and redo them"));
         let undone = self.press_times("ctrl-z", steps)?;
         if to_checkpoint && undone != self.checkpoint {

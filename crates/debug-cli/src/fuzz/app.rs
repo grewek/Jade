@@ -7,12 +7,12 @@ use std::time::{Duration, Instant};
 
 use jade_debug_protocol::{Answer, Command};
 
+use super::scenario::SIZE;
 use crate::client::Connection;
 use crate::launch;
 
 /// The note every run edits.
 pub(super) const NOTE: &str = "Note";
-const START_SIZE: &str = "1000x700";
 /// What the app answers when its main thread is busy or dead.
 const NO_REPLY: &str = "no reply from the UI thread";
 /// How long a process that stopped answering gets to finish exiting.
@@ -51,7 +51,7 @@ impl App {
         command
             .arg(&vault)
             .env("JADE_DEBUG_HEADLESS", "1")
-            .env("JADE_DEBUG_SIZE", START_SIZE)
+            .env("JADE_DEBUG_SIZE", SIZE)
             // Never the user's own settings: they would change the results.
             .env("JADE_CONFIG_DIR", &config);
         let (child, log) = launch::spawn(command, &socket)?;

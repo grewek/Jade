@@ -59,6 +59,19 @@ pub(super) enum Step {
     /// The app's clock moves on by this many milliseconds, so that what waits
     /// for time, such as the autosave, can happen between two other steps.
     Wait(u32),
+    /// A click where the caret would be drawn at a line and column. No random
+    /// step: only a script rewritten for the catalog has one, and `DragText`.
+    ClickText {
+        line: usize,
+        col: usize,
+    },
+    /// Press at that place, move by pixels with the button held, release.
+    DragText {
+        line: usize,
+        col: usize,
+        dx: i32,
+        dy: i32,
+    },
     /// The fuzzer's own checks of the saved file and of undo and redo. No
     /// random step: a script has one at fixed places.
     Checkpoint,
@@ -90,6 +103,10 @@ impl fmt::Display for Step {
             Step::Scroll(dy) => write!(f, "scroll {dy}"),
             Step::Resize(w, h) => write!(f, "resize {w}x{h}"),
             Step::Wait(ms) => write!(f, "wait {ms} ms"),
+            Step::ClickText { line, col } => write!(f, "click line {line} col {col}"),
+            Step::DragText { line, col, dx, dy } => {
+                write!(f, "drag from line {line} col {col} by {dx},{dy}")
+            }
             Step::Checkpoint => f.write_str("checkpoint: autosave, undo and redo"),
         }
     }
@@ -378,7 +395,9 @@ mod tests {
                 }
                 Step::Wait(ms) => assert!(*ms <= MAX_WAIT_MS),
                 Step::Key(_) | Step::Release => {}
-                Step::Checkpoint => panic!("no random step"),
+                Step::ClickText { .. } | Step::DragText { .. } | Step::Checkpoint => {
+                    panic!("no random step")
+                }
             }
         }
         assert_eq!(kinds.len(), 10);
