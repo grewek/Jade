@@ -4,6 +4,8 @@
 mod actions;
 mod app;
 mod effects;
+#[cfg(test)]
+mod fault_tests;
 mod findings;
 mod rng;
 mod run;
@@ -76,7 +78,7 @@ pub(crate) fn fuzz(args: FuzzArgs) -> Result<(), String> {
     let mut broken = Ok(());
     for index in 0..args.runs {
         let seed = args.seed.wrapping_add(u64::from(index));
-        broken = run::run(&bin, (seed, args.steps), args.trace, &mut findings);
+        broken = run::run(&bin, (seed, args.steps), (args.trace, None), &mut findings);
         if broken.is_err() {
             break;
         }
