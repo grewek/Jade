@@ -49,6 +49,7 @@ Generated from the scenario files; do not edit. After changing one, run
 | [deleting-at-a-tag-line-never-joins-text-to-it](regions/deleting-at-a-tag-line-never-joins-text-to-it.toml) | B-TAG-12, P-1 | 9 | 21991dc |
 | [deleting-at-a-tag-line-removes-an-empty-line](regions/deleting-at-a-tag-line-removes-an-empty-line.toml) | B-TAG-12 | 9 | 21991dc |
 | [down-at-the-end-of-a-note-leaves-the-region](regions/down-at-the-end-of-a-note-leaves-the-region.toml) | V-1, V-3, V-4, P-1, E-1 | 9 | #119 |
+| [down-past-an-old-columns-region-writes-nothing](regions/down-past-an-old-columns-region-writes-nothing.toml) | V-4, P-1 | 9 | #195 |
 | [dragging-a-divider-keeps-the-view](regions/dragging-a-divider-keeps-the-view.toml) | L-10, P-3 | 9 | 3a3e6db |
 | [empty-columns-take-a-click-on-either-side](regions/empty-columns-take-a-click-on-either-side.toml) | B-COL-1, B-COL-3 | 9 | #116 |
 | [moving-the-caret-in-a-float-region-keeps-the-view](regions/moving-the-caret-in-a-float-region-keeps-the-view.toml) | P-3, B-ASIDE-1 | 9 | 23a04aa |
