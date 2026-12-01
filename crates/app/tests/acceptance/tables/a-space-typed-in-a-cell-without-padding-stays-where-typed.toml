@@ -1,5 +1,5 @@
 id = "a-space-typed-in-a-cell-without-padding-stays-where-typed"
-spec = ["B-TAB-3", "P-1"]
+spec = ["E-6", "B-TAB-3"]
 source = "#198"
 from_stage = 5
 # In a cell with no space before its closing pipe, a typed space was taken for

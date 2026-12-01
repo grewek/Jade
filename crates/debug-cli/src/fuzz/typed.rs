@@ -5,7 +5,8 @@ use std::ops::Range;
 
 /// A typed text with one of these is not checked: they are keys of their own
 /// (`\n`, `\t`), or an editor may close or rewrite them (brackets, quotes,
-/// code and formula marks, a table's pipe).
+/// code and formula marks). In a table cell, `SPEC.md` E-7 rewrites the pipe,
+/// line breaks and tabs; all of them are listed.
 const REWRITTEN: &[char] = &[
     '\n', '\t', '(', ')', '[', ']', '{', '}', '<', '>', '"', '\'', '`', '$', '|',
 ];
