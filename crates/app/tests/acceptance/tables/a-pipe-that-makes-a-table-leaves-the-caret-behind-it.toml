@@ -2,9 +2,9 @@ id = "a-pipe-that-makes-a-table-leaves-the-caret-behind-it"
 spec = ["E-6"]
 source = "#211"
 from_stage = 5
-# A pipe typed in the line above `---` made the line a table row. The caret was
-# put in front of that pipe, so "a|b" was saved as "ab|" (found by the fuzzer's
-# rule that typed text arrives whole).
+# The old path took the line above `---` for a table row once a pipe was typed
+# in it, and put the caret in front of that pipe: "a|b" was saved as "ab|" (found
+# by the fuzzer's rule that typed text arrives whole).
 note = """
 abc
 ---
