@@ -1,0 +1,31 @@
+id = "a-space-typed-in-a-cell-without-padding-stays-where-typed"
+spec = ["B-TAB-3", "P-1"]
+source = "#198"
+from_stage = 5
+# In a cell with no space before its closing pipe, a typed space was taken for
+# that padding: the next character went in before it, and "x two" was saved as
+# "xtwo " (found by the fuzzer's rule that typed text arrives whole).
+note = """
+| a |
+| --- |
+|x|
+"""
+
+[[step]]
+key = "down"
+
+[[step]]
+key = "down"
+
+[[step]]
+key = "end"
+
+[[step]]
+type = " two"
+
+[[expect]]
+text = """
+| a |
+| --- |
+|x two|
+"""

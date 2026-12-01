@@ -19,6 +19,7 @@ Generated from the scenario files; do not edit. After changing one, run
 | [a-break-tag-still-breaks-the-line-in-the-edited-cell](tables/a-break-tag-still-breaks-the-line-in-the-edited-cell.toml) | B-TAB-2, P-LP-4 | 5 | 506c8ed |
 | [a-column-is-as-wide-as-its-drawn-formula](tables/a-column-is-as-wide-as-its-drawn-formula.toml) | B-TAB-4 | 5 | e77120c |
 | [a-delimiter-typed-below-a-header-makes-a-table](tables/a-delimiter-typed-below-a-header-makes-a-table.toml) | B-TAB-3 | 5 | ed47bf8 |
+| [a-space-typed-in-a-cell-without-padding-stays-where-typed](tables/a-space-typed-in-a-cell-without-padding-stays-where-typed.toml) | B-TAB-3, P-1 | 5 | #198 |
 | [a-tables-delimiter-line-takes-no-height](tables/a-tables-delimiter-line-takes-no-height.toml) | B-TAB-3 | 5 | 534f7ed |
 | [shrunk-columns-keep-words-whole](tables/shrunk-columns-keep-words-whole.toml) | B-TAB-5 | 5 | 089ceb9 |
 | [spaces-typed-at-a-cells-end-keep-the-row-height](tables/spaces-typed-at-a-cells-end-keep-the-row-height.toml) | B-TAB-3 | 5 | 63d90f7 |
