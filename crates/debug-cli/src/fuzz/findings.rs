@@ -21,8 +21,6 @@ pub(super) enum Kind {
     Focus,
     /// A step that is not an edit changed the text.
     Write,
-    /// Typed text did not arrive whole.
-    Typed,
 }
 
 impl Kind {
@@ -40,7 +38,6 @@ impl Kind {
             Kind::Effect => "no effect",
             Kind::Focus => "focus",
             Kind::Write => "wrote without an edit",
-            Kind::Typed => "typed text",
         }
     }
 }
@@ -77,9 +74,6 @@ pub(super) struct Findings {
     pub excuses: BTreeMap<String, u32>,
     /// How often each exception let a step that is no edit write.
     pub writes: BTreeMap<String, u32>,
-    /// `type` steps checked for arriving whole, and left out.
-    pub typed_checked: u32,
-    pub typed_skipped: u32,
 }
 
 fn count(counts: &mut BTreeMap<String, u32>, key: &str) {
@@ -166,13 +160,7 @@ impl Findings {
             true => "debug build: frame times were not judged",
             false => "release build: slow frames are findings",
         };
-        let mut out = format!(
-            "{build}\ntype steps: {} checked for arriving whole, {} left out\n\
-             {} different findings",
-            self.typed_checked,
-            self.typed_skipped,
-            self.list.len()
-        );
+        let mut out = format!("{build}\n{} different findings", self.list.len());
         if self.dropped > 0 {
             let _ = write!(out, " ({} more were not kept)", self.dropped);
         }
@@ -256,18 +244,10 @@ mod tests {
     }
 
     #[test]
-    fn the_report_counts_the_allowed_writes_and_the_typed_steps() {
-        let mut found = Findings {
-            typed_checked: 4,
-            typed_skipped: 9,
-            ..Default::default()
-        };
+    fn the_report_counts_the_allowed_writes() {
+        let mut found = Findings::default();
         found.allowed_write("task checkbox: approved");
         let report = found.report();
-        assert!(
-            report.contains("type steps: 4 checked for arriving whole, 9 left out"),
-            "{report}"
-        );
         assert!(
             report.ends_with("     1  task checkbox: approved"),
             "{report}"

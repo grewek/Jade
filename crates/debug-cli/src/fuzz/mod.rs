@@ -7,7 +7,6 @@ mod effects;
 mod findings;
 mod rng;
 mod run;
-mod typed;
 mod writes;
 
 use std::path::PathBuf;
