@@ -49,7 +49,17 @@ pub enum Button {
 pub enum Location {
     Point(Point),
     Target(String),
+    /// Where the caret would be drawn at a zero-based line and column (in
+    /// characters) of the open note. The error for a place that cannot be
+    /// aimed at starts with [`NO_PLACE`].
+    Text {
+        line: usize,
+        col: usize,
+    },
 }
+
+/// How the app's error for a [`Location::Text`] it cannot aim at starts.
+pub const NO_PLACE: &str = "no such place in the text";
 
 /// A stream of pushed [`Event`]s a client can subscribe to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

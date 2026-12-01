@@ -84,6 +84,8 @@ fn resolve(at: &Location) -> Result<proto::Point, String> {
     match at {
         Location::Point(point) => Ok(*point),
         Location::Target(name) => super::targets::resolve(name),
+        // `places::resolve` makes it a point before the command gets here.
+        Location::Text { line, col } => Err(format!("line {line} col {col} is no point")),
     }
 }
 

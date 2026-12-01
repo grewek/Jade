@@ -18,6 +18,7 @@ pub(crate) mod headless;
 mod input;
 mod invariants;
 mod pixels;
+mod places;
 mod pump;
 mod report;
 #[cfg(test)]
