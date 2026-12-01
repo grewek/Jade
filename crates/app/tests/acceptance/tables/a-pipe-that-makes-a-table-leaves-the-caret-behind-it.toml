@@ -1,0 +1,23 @@
+id = "a-pipe-that-makes-a-table-leaves-the-caret-behind-it"
+spec = ["E-6"]
+source = "#211"
+from_stage = 5
+# A pipe typed in the line above `---` made the line a table row. The caret was
+# put in front of that pipe, so "a|b" was saved as "ab|" (found by the fuzzer's
+# rule that typed text arrives whole).
+note = """
+abc
+---
+"""
+
+[[step]]
+click = { line = 0, col = 3 }
+
+[[step]]
+type = "a|b"
+
+[[expect]]
+text = """
+abca|b
+---
+"""
