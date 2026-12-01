@@ -88,6 +88,14 @@ jobs:
       # Its own step, with the output: every scenario's result is in the log.
       - name: Acceptance catalog
         run: cargo test -p jade-app acceptance -- --test-threads=1 --nocapture
+      # The fuzzer against an app that is given one bug at a time: each check
+      # has to report its own. No name filter, which would pass on no match.
+      - name: The fuzzer's checks fire
+        run: |
+          cargo build --locked -p jade-app --features debug-socket
+          cargo test --locked -p jade-debug-cli -- --ignored --test-threads=1
+        env:
+          JADE_APP_BIN: target/debug/jade-app
       - run: cargo doc --no-deps -p jade-app
         env:
           RUSTDOCFLAGS: -D warnings
