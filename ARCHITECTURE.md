@@ -3,7 +3,7 @@
 Rules and invariants: what must stay true, and the non-obvious traps. Not auto-loaded. The code is the source of truth for module structure, `SPEC.md` for what is displayed, git for history.
 
 - **No fix history, no measurement logs here** (`CLAUDE.md`). A rule may name the test that guards it.
-- The previous, long version of this file (including every detail of the old rendering path and the old backlog) is `git show 838dc96:ARCHITECTURE.md`. Planned work lives in GitHub issues.
+- Planned work lives in GitHub issues.
 
 ## Crates
 
@@ -21,12 +21,12 @@ Rules and invariants: what must stay true, and the non-obvious traps. Not auto-l
 - **One place decides what a link means:** `Vault::link_destination(from, kind, written) -> Destination` (`Note`, `File`, `External`, `SameNote`, `Missing`). Clicks, broken-link marking, backlink context and rename all ask it. A wikilink target is an exact id, else a case-insensitive id or title match (trailing `.md` ignored); several matches pick the shortest id, then the alphabetically first. A path link tries the note's folder, then the vault root. **Nothing outside the vault is ever returned.**
 - **Rename rewrites links** (`Vault::rename_note_updating_links`, `rename_folder_updating_links`): every rewrite is planned against the vault as it is before the file moves, by the same resolution rules as clicks. A wikilink keeps `#heading`, `|alias` and a written `.md`; a path link keeps folders, extension, `#fragment` and `?query`. Open tabs are saved first and rewritten tabs reloaded.
 - **Backlinks** come from the cached wikilink targets; backlink context reads the source files on demand and is cached per `content_generation`, so a frame does no file I/O.
-- **Search runs on a background thread** (`refresh_search` snapshots, spawns, drops results of superseded generations). **Never call `Vault::search` from `render`.** Search sees disk, so unsaved edits appear after the autosave.
+- **Search runs on a background thread** (`Search::refresh` snapshots, spawns, drops results of superseded generations). **Never call `Vault::search` from `render`.** Search sees disk, so unsaved edits appear after the autosave.
 
 ## Tabs, saving, undo
 
 - **At most one tab per note**; each tab owns its `Editor` (cursor, scroll, undo survive switching).
-- **Autosave** is debounced (`AUTOSAVE_DEBOUNCE`, 500 ms) and writes only `dirty` tabs. `open_note`, vault renames and quit save **all** tabs, because `dirty` can lag a keystroke. `flush_editor` persists before `open_note` and renames.
+- **Autosave** is debounced (`AUTOSAVE_DEBOUNCE`, 500 ms) and writes only `dirty` tabs. Saves that must not miss the last keystroke ignore `dirty`, which can lag it: `open_note` saves the outgoing tab (`persist_tab`), vault renames and quit save all tabs (`persist_all_tabs`).
 - **A save replaces a note whole or not at all** (temp file, then rename). Not met yet: `Note::save` writes in place (#200).
 - **Undo entries are deltas** (replaced range plus removed text); bursts of same-kind edits coalesce; the stack is capped at `UNDO_STACK_CAP`. Undo and redo report the `TextEdit` they applied, so derived state is patched like for any edit.
 - **`EditorBuffer` grows in chunks** (`TEXT_GROWTH_CHUNK`), not by doubling.
@@ -37,7 +37,6 @@ Rules and invariants: what must stay true, and the non-obvious traps. Not auto-l
 - **A layout setting that changes** bumps `settings::layout_generation`, and every layout cache compares it with its own. A paint-only change just repaints. A new key counts as layout until listed as paint-only.
 - **Themes colour; they never change layout.** A bad theme logs and falls back to the built-in Jade Light. All UI colours come from the palette (`ThemeEngine::color`/`faded`, `text_editor/colors.rs`): a test bans colour literals in the UI files it lists, **so add every new UI file to that list** (`theme/tests.rs`). A new role gets an entry in `MAPPING`, `assets/themes/FORMAT.md` and the contrast check; element roles fall back to the role they follow.
 - **Config dir:** `JADE_CONFIG_DIR`, else `target/jade-dev` in debug builds, else the OS config dir plus `jade/`. Only `run()` reads the environment; tests pass directories.
-- **Fonts** (IBM Plex Sans and Mono under OFL 1.1, Latin Modern Math) are embedded via `include_bytes!` in `install_fonts`.
 
 ## Rendering: the new core (#130)
 
@@ -45,21 +44,19 @@ What is displayed is `SPEC.md`. How it is built:
 
 - **Pipeline (one chain):** text change → block tree (reparse the affected window until it matches the old tree) → inline content of the affected blocks → their heights → height map → anchor and view state carried along. Nothing else is invalidated, except the cross-block dependencies listed in `SPEC.md` §8.
 - **A block type owns everything about itself:** `estimate(width)`, `measure(width)`, `paint`, and the four geometry questions (position → caret rectangle, point → position, movement, selection rectangles). **No other code computes positions inside a block**, and shared code (document, height map, frame, scrolling) **never branches on block type**.
-- **Cache rule:** every derived value has one owner, its block, and is invalidated only by the block's text, the width or a layout setting. A new cache outside the chain needs the user's approval.
 - **Frame phases:** the editor element fills its pane, so `prepaint` gets this frame's width from its bounds; the layout step stays empty. **`prepaint` is the only place layout state changes**: it lays out the visible blocks plus about two screen heights of look-ahead exactly, applies the scroll anchor and builds an immutable frame snapshot. **`paint` only reads the snapshot**; GPUI's per-frame registrations that must happen there (`handle_input`, `set_key_context`, `on_action`, `on_key_event`, `on_mouse_event`, `set_cursor_style`) are not editor state. Input handlers read the snapshot of the frame on screen.
 - **Background work** (exact measurement after open or a width change) reports back through `defer`/`on_next_frame`: a `notify` made during `prepaint` schedules no frame.
 - **Scrolling:** the position is an **anchor**, (block, offset), never a pixel total, so heights changing above the reader cannot move the view. The block type decides what its offset is attached to and translates it after a remeasure. Totals are read only for the scrollbar, which is always visible and has its own gutter. Positions in the height map are `f64`: at document heights in the millions of pixels, `f32` cannot hold fractions of a pixel.
 - **Height map:** a balanced sum tree over blocks (log-time insert and remove).
-- **Frame budget:** every frame ≤ 16.66 ms. Exceptions: the first frame after opening a note and the first after a width change, at most 33 ms. A visible block is never drawn from an estimate.
+- **Frame budget** (`CLAUDE.md`), with one exception: the first frame after opening a note and the first after a width change may take up to 33 ms. A visible block is never drawn from an estimate.
 
 ## Rendering: the old line-based path (deleted in stage 10, #153)
 
-Until the switch, the old path receives fixes for crashes and data loss only (`CLAUDE.md`). For such a fix these rules still hold; details are in `git show 838dc96:ARCHITECTURE.md`.
+Until the switch, the old path receives fixes for crashes and data loss only (`CLAUDE.md`). For such a fix these rules still hold; the old details are in `git show 838dc96:ARCHITECTURE.md`. This section goes with the old path (#153).
 
 - **`LineState::of`** is the one place a line's display state is derived; painting, hit-testing, row counts and IME bounds all build it there.
 - **Edits patch, never rebuild:** every edit reports a `TextEdit` to `Editor::record_edit`, which patches `DocumentCache`, `RowCache`, `LinkTable` and `DocStats` from one `EditPatch`. Randomized patch-versus-fresh tests guard each.
 - **Row heights** change only through `RowCache::update`, `invalidate`, `verify` and `correct_late`.
-- **Mouse closures** share one `Rc<PaintSnapshot>`, so hit-testing matches what was last painted.
 - **Cold per-line passes** above 1 MB go through `lines/chunks.rs` (`map_line_chunks`), threaded over whole-line runs.
 
 ## GPUI and UI gotchas
