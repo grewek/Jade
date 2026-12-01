@@ -78,6 +78,9 @@ fuzz (starts its own headless apps on throwaway vaults)
                                 seed repeats a run. Fails on any finding, with
                                 --crashes-only only on a crash or hang. Judge
                                 frame times with a --release app only
+  fuzz ... --shrink TEXT        shorten the first finding whose text holds TEXT:
+                                steps, blocks of the start note and typed
+                                characters go while it still shows
 ";
 
 pub(crate) struct Cli {

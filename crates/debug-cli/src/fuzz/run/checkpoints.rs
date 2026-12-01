@@ -7,9 +7,6 @@ use jade_debug_protocol::{Command, SinceMark};
 use super::super::findings::Kind;
 use super::{Run, Stop, key};
 
-/// Steps from one checkpoint to the next: few enough that their undo steps
-/// stay well within the app's capped history.
-pub(super) const EVERY: u32 = 20;
 /// Longer than the autosave waits after the last edit.
 const AUTOSAVE_DUE_MS: u32 = 1000;
 

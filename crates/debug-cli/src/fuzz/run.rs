@@ -1,4 +1,4 @@
-//! One run: a note and steps from a seed, each step followed by the checks.
+//! One run of a script, each step followed by the checks.
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -8,11 +8,11 @@ use jade_debug_protocol::{
     Modifiers, Point, Query, Target, TextState,
 };
 
-use super::actions::{self, Across, Spot, Step};
+use super::actions::{Across, Spot, Step};
 use super::app::{App, Gone, NOTE};
 use super::effects;
-use super::findings::{Findings, Kind, Seen};
-use super::rng::Rng;
+use super::findings::{Findings, Kind, Seen, Target as Sought};
+use super::script::Script;
 use super::waits::Waits;
 use super::writes::Gestures;
 use crate::render::input_text;
@@ -31,6 +31,8 @@ const FIRST_FRAME_BUDGET_US: u32 = 33_000;
 const ROOM_FOR_THE_EDITOR: f32 = 600.;
 /// Why a pointer step in a narrow window is not sent.
 const NO_WIDTH: &str = "not sent: the editor pane has no width";
+/// Why a second press is not sent: only a shortened script has one.
+const BUTTON_DOWN: &str = "not sent: the button is down";
 /// Why a release may reach nothing.
 const OFF_THE_PANE: &str = "released where a resize during the drag left no editor pane";
 
@@ -45,6 +47,18 @@ impl From<Gone> for Stop {
     fn from(gone: Gone) -> Self {
         Stop::Gone(gone)
     }
+}
+
+/// How a script is run.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct How<'a> {
+    pub trace: bool,
+    /// The bug the app is given, for the test of the checks.
+    pub fault: Option<Fault>,
+    /// End the run as soon as this finding shows.
+    pub until: Option<&'a Sought>,
+    /// Say nothing about new findings: a replay has seen them all before.
+    pub quiet: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -68,10 +82,12 @@ struct Run<'a> {
     app: App,
     seed: u64,
     step: u32,
+    /// How many of the script's steps were begun.
+    taken: usize,
     /// The last steps, each with what it came to and what the fuzzer did
     /// after it, one line each.
     trail: VecDeque<String>,
-    trace: bool,
+    how: How<'a>,
     /// The drag under way, while the left button is down in the app.
     held: Option<Held>,
     last_frame: u64,
@@ -82,8 +98,6 @@ struct Run<'a> {
     /// The text at the last checkpoint.
     checkpoint: String,
     waits: Waits,
-    /// The bug the app is given, for the test of the checks.
-    fault: Option<Fault>,
     /// What the left button was sent to do in the step being taken.
     gestures: Gestures,
     findings: &'a mut Findings,
@@ -154,7 +168,7 @@ impl Run<'_> {
             step,
             trail: trail.iter().cloned().collect(),
         });
-        if new {
+        if new && !self.how.quiet {
             let line = text.lines().next().unwrap_or_default();
             eprintln!("seed {seed} step {step}: new finding: {line}");
         }
@@ -162,7 +176,7 @@ impl Run<'_> {
 
     /// Adds a line to the step being taken.
     fn note_down(&mut self, line: &str) {
-        if self.trace {
+        if self.how.trace {
             eprintln!("seed {} step {}:   {line}", self.seed, self.step);
         }
         if let Some(entry) = self.trail.back_mut() {
@@ -352,6 +366,10 @@ impl Run<'_> {
                 None => Ok(None),
             },
             Step::Press(at) => {
+                if self.held.is_some() {
+                    self.note_down(BUTTON_DOWN);
+                    return Ok(None);
+                }
                 let Some(at) = self.place(*at)? else {
                     return Ok(None);
                 };
@@ -382,6 +400,10 @@ impl Run<'_> {
             Step::Wait(ms) => {
                 self.send(Command::AdvanceClock { ms: *ms })?;
                 self.waits.wait(*ms);
+                Ok(None)
+            }
+            Step::Checkpoint => {
+                self.checkpoint()?;
                 Ok(None)
             }
             Step::Resize(width, height) => {
@@ -471,7 +493,7 @@ impl Run<'_> {
         match self.app.call(query)? {
             Answer::Build { debug } => {
                 // A frame made slow on purpose has to be judged in any build.
-                self.findings.debug_build = debug && self.fault != Some(Fault::SlowFrame);
+                self.findings.debug_build = debug && self.how.fault != Some(Fault::SlowFrame);
                 Ok(())
             }
             other => Err(Stop::Broken(format!("no build type: {other:?}"))),
@@ -480,6 +502,11 @@ impl Run<'_> {
 
     /// Takes `step` and checks what it came to.
     fn take(&mut self, step: &Step) -> Result<(), Stop> {
+        // The fuzzer's own: there is no step of the app's to judge.
+        if *step == Step::Checkpoint {
+            self.perform(step)?;
+            return self.check();
+        }
         let typing = self.before_typing(step)?;
         self.gestures = Gestures::default();
         if let Some(report) = self.perform(step)? {
@@ -491,69 +518,76 @@ impl Run<'_> {
         self.check()
     }
 
-    fn steps(&mut self, rng: &mut Rng, steps: u32) -> Result<(), Stop> {
+    fn found(&self) -> bool {
+        self.how
+            .until
+            .is_some_and(|sought| self.findings.has(sought))
+    }
+
+    fn steps(&mut self, steps: &[Step]) -> Result<(), Stop> {
         self.ask_build()?;
         self.open_note()?;
         self.check()?;
         self.set_checkpoint()?;
         // After the start, which the fault would otherwise hit first.
-        if let Some(fault) = self.fault {
+        if let Some(fault) = self.how.fault {
             self.send(Command::InjectFault { fault })?;
         }
-        let mut held = false;
-        for number in 1..=steps {
-            let step = actions::step(rng, &mut held);
-            self.step = number;
-            if self.trail.len() == TRAIL {
-                self.trail.pop_front();
+        for step in steps {
+            if self.found() {
+                break;
             }
-            self.trail.push_back(format!("{number}: {step}"));
-            if self.trace {
-                eprintln!("seed {} step {number}: {step}", self.seed);
+            // A checkpoint has no number: it goes with the step before it.
+            if *step != Step::Checkpoint {
+                self.step += 1;
+                if self.trail.len() == TRAIL {
+                    self.trail.pop_front();
+                }
+                self.trail.push_back(format!("{}: {step}", self.step));
             }
-            self.take(&step)?;
-            if number % checkpoints::EVERY == 0 || number == steps {
-                self.checkpoint()?;
-                self.check()?;
+            if self.how.trace {
+                eprintln!("seed {} step {}: {step}", self.seed, self.step);
             }
+            self.taken += 1;
+            self.take(step)?;
         }
         Ok(())
     }
 }
 
-/// Runs `steps` steps of `seed` on a new app and adds what is wrong to
-/// `findings`. A crash or hang ends the run. `Err` means the fuzzer itself
-/// failed.
+/// Runs `script` on a new app and adds what is wrong to `findings`, as found
+/// in the run of `seed`. A crash or hang ends the run. Returns how many of the
+/// script's steps were taken. `Err` means the fuzzer itself failed.
 pub(super) fn run(
     bin: &Path,
-    (seed, steps): (u64, u32),
-    (trace, fault): (bool, Option<Fault>),
+    seed: u64,
+    script: &Script,
+    how: How<'_>,
     findings: &mut Findings,
-) -> Result<(), String> {
-    let mut rng = Rng::new(seed);
-    let note = actions::note(&mut rng);
+) -> Result<usize, String> {
     let mut run = Run {
-        app: App::start(bin, &note, seed)?,
+        app: App::start(bin, &script.note(), seed)?,
         seed,
         step: 0,
+        taken: 0,
         trail: VecDeque::with_capacity(TRAIL),
-        trace,
+        how,
         held: None,
         last_frame: 0,
         first_frame_next: true,
         state: TextState::default(),
         checkpoint: String::new(),
         waits: Waits::default(),
-        fault,
         gestures: Gestures::default(),
         findings,
     };
-    let gone = match run.steps(&mut rng, steps) {
+    let gone = match run.steps(&script.steps) {
         Ok(()) => {
             let Run {
                 app,
                 seed,
                 step,
+                taken,
                 trail,
                 findings,
                 ..
@@ -566,7 +600,7 @@ pub(super) fn run(
                     trail: trail.into(),
                 });
             }
-            return Ok(());
+            return Ok(taken);
         }
         Err(Stop::Broken(why)) => {
             return Err(format!("seed {seed} step {}: {why}", run.step));
@@ -575,7 +609,7 @@ pub(super) fn run(
     };
     let (kind, text) = describe(&gone);
     run.record(kind, text);
-    Ok(())
+    Ok(run.taken)
 }
 
 fn describe(gone: &Gone) -> (Kind, &str) {

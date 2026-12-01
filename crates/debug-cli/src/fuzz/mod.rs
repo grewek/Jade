@@ -9,11 +9,13 @@ mod fault_tests;
 mod findings;
 mod rng;
 mod run;
+mod script;
+mod shrink;
 mod typed;
 mod waits;
 mod writes;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::launch;
 
@@ -31,6 +33,8 @@ pub(crate) struct FuzzArgs {
     crashes_only: bool,
     /// Print every step as it is taken.
     trace: bool,
+    /// Shorten the first finding whose text holds this, instead of reporting.
+    shrink: Option<String>,
 }
 
 pub(crate) fn parse_args(words: &[String]) -> Result<FuzzArgs, String> {
@@ -41,6 +45,7 @@ pub(crate) fn parse_args(words: &[String]) -> Result<FuzzArgs, String> {
         bin: None,
         crashes_only: false,
         trace: false,
+        shrink: None,
     };
     let mut words = words.iter();
     while let Some(flag) = words.next() {
@@ -64,6 +69,7 @@ pub(crate) fn parse_args(words: &[String]) -> Result<FuzzArgs, String> {
             "--bin" => args.bin = Some(value()?.into()),
             "--crashes-only" => args.crashes_only = true,
             "--trace" => args.trace = true,
+            "--shrink" => args.shrink = Some(value()?.clone()),
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
@@ -72,13 +78,21 @@ pub(crate) fn parse_args(words: &[String]) -> Result<FuzzArgs, String> {
 
 /// Runs the fuzzer and prints what it found; `Err` when that fails the run.
 pub(crate) fn fuzz(args: FuzzArgs) -> Result<(), String> {
-    let bin = launch::find_app(args.bin)?;
+    let bin = launch::find_app(args.bin.clone())?;
     println!("app: {}", bin.display());
+    if let Some(text) = &args.shrink {
+        return shrink_one(&bin, &args, text);
+    }
     let mut findings = findings::Findings::default();
     let mut broken = Ok(());
     for index in 0..args.runs {
         let seed = args.seed.wrapping_add(u64::from(index));
-        broken = run::run(&bin, (seed, args.steps), (args.trace, None), &mut findings);
+        let how = run::How {
+            trace: args.trace,
+            ..Default::default()
+        };
+        let script = script::Script::from_seed(seed, args.steps);
+        broken = run::run(&bin, seed, &script, how, &mut findings).map(drop);
         if broken.is_err() {
             break;
         }
@@ -89,6 +103,79 @@ pub(crate) fn fuzz(args: FuzzArgs) -> Result<(), String> {
     broken?;
     if findings.fails(args.crashes_only) {
         return Err("the fuzzer found faults".into());
+    }
+    Ok(())
+}
+
+/// Looks through the seeds for a finding whose text holds `text`, shortens
+/// the run that showed it, and prints what is left.
+fn shrink_one(bin: &Path, args: &FuzzArgs, text: &str) -> Result<(), String> {
+    for index in 0..args.runs {
+        let seed = args.seed.wrapping_add(u64::from(index));
+        let script = script::Script::from_seed(seed, args.steps);
+        let mut findings = findings::Findings::default();
+        let quiet = run::How {
+            quiet: true,
+            ..Default::default()
+        };
+        run::run(bin, seed, &script, quiet, &mut findings)?;
+        let Some(found) = findings.list.iter().find(|f| f.text.contains(text)) else {
+            eprintln!("seed {seed}: no such finding");
+            continue;
+        };
+        // How long a frame takes is not the script's doing alone.
+        if found.kind == findings::Kind::SlowFrame {
+            return Err("a slow frame does not repeat reliably enough to shorten".into());
+        }
+        println!("seed {seed}: shortening: {}", found.text);
+        let sought = found.target();
+        let until = run::How {
+            until: Some(&sought),
+            ..quiet
+        };
+        let shrunk = shorten(bin, seed, script, until)?;
+        println!("{}", shrunk.describe());
+        return confirm(bin, seed, &shrunk.script, until);
+    }
+    Err(format!("no seed showed a finding with {text:?}"))
+}
+
+/// Shortens `script`, which has to show the finding `how` runs until: every
+/// try is a run of its own, on a new app.
+fn shorten(
+    bin: &Path,
+    seed: u64,
+    mut script: script::Script,
+    how: run::How<'_>,
+) -> Result<shrink::Shrunk, String> {
+    let sought = how.until.ok_or("nothing to look for")?;
+    // What came after the finding played no part in it.
+    let taken = run::run(bin, seed, &script, how, &mut findings::Findings::default())?;
+    script.steps.truncate(taken);
+    shrink::shrink(script, |trial| {
+        let mut seen = findings::Findings::default();
+        run::run(bin, seed, trial, how, &mut seen)?;
+        Ok(seen.has(sought))
+    })
+}
+
+/// Runs the shortened script once more and prints what the app answered.
+fn confirm(
+    bin: &Path,
+    seed: u64,
+    script: &script::Script,
+    until: run::How<'_>,
+) -> Result<(), String> {
+    let mut seen = findings::Findings::default();
+    run::run(bin, seed, script, until, &mut seen)?;
+    let sought = until.until.ok_or("nothing to look for")?;
+    let Some(found) = seen.get(sought) else {
+        return Err("the shortened run did not show the finding again: it is not stable".into());
+    };
+    // Not the report: its command to repeat is for a seed's run, not this one.
+    println!("\nthe app's answers in the shortened run:");
+    for step in &found.first.trail {
+        println!("    {step}");
     }
     Ok(())
 }

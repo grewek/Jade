@@ -8,8 +8,10 @@ use std::path::PathBuf;
 
 use jade_debug_protocol::Fault;
 
+use super::actions::Step;
 use super::findings::{Findings, Kind};
 use super::run;
+use super::script::Script;
 
 /// A run that reports nothing by itself, long enough to meet every kind of step.
 const SEED: u64 = 51;
@@ -97,7 +99,12 @@ fn app() -> PathBuf {
 
 fn fuzz(fault: Option<Fault>) -> Findings {
     let mut findings = Findings::default();
-    run::run(&app(), (SEED, STEPS), (false, fault), &mut findings)
+    let how = run::How {
+        fault,
+        ..Default::default()
+    };
+    let script = Script::from_seed(SEED, STEPS);
+    run::run(&app(), SEED, &script, how, &mut findings)
         .unwrap_or_else(|why| panic!("{fault:?}: the fuzzer failed: {why}"));
     findings
 }
@@ -135,4 +142,47 @@ fn every_fault_is_reported_and_none_without_one() {
         }
     }
     assert!(missing.is_empty(), "{}", missing.join("\n\n"));
+}
+
+/// A crash ends the app, so shortening one needs every try to start anew and
+/// to find the crash again. This fault stops the app at the first input after
+/// it is armed, so one input is all that can be left.
+#[test]
+#[ignore = "needs the app and a Vulkan adapter; CI runs it"]
+fn a_crash_is_shortened_to_the_input_that_sets_it_off() {
+    let app = app();
+    let script = Script::from_seed(SEED, STEPS);
+    let armed = run::How {
+        fault: Some(Fault::Panic),
+        quiet: true,
+        ..Default::default()
+    };
+    let mut findings = Findings::default();
+    run::run(&app, SEED, &script, armed, &mut findings).unwrap();
+    let crash = findings.list.iter().find(|f| f.kind == Kind::Crash);
+    let sought = crash.expect("the fault crashes the app").target();
+    let until = run::How {
+        until: Some(&sought),
+        ..armed
+    };
+
+    let shrunk = super::shorten(&app, SEED, script, until).unwrap();
+
+    let left = shrunk.describe();
+    assert!(!shrunk.cut_short, "{left}");
+    assert!(shrunk.script.blocks.is_empty(), "{left}");
+    let [step] = shrunk.script.steps.as_slice() else {
+        panic!("more than one step is left: {left}");
+    };
+    // A wait or a resize sends no input, so neither could have set it off.
+    assert!(
+        !matches!(step, Step::Wait(_) | Step::Resize(..) | Step::Checkpoint),
+        "{left}"
+    );
+    if let Step::Type(text) | Step::Paste(text) = step {
+        assert_eq!(text.chars().count(), 1, "{left}");
+    }
+    let mut again = Findings::default();
+    run::run(&app, SEED, &shrunk.script, until, &mut again).unwrap();
+    assert!(reports(&again, Kind::Crash, "injected fault: panic"));
 }

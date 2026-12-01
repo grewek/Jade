@@ -46,6 +46,7 @@ pub(super) fn name(step: &Step) -> String {
         Step::Scroll(_) => "a scroll".to_owned(),
         Step::Resize(..) => "a resize".to_owned(),
         Step::Wait(_) => "a wait".to_owned(),
+        Step::Checkpoint => "a checkpoint".to_owned(),
     }
 }
 
@@ -74,8 +75,8 @@ pub(super) fn fault(step: &Step, report: &InputReport) -> Option<String> {
                 }
             };
         }
-        // Neither sends input.
-        Step::Resize(..) | Step::Wait(_) => return None,
+        // None of these sends input of its own.
+        Step::Resize(..) | Step::Wait(_) | Step::Checkpoint => return None,
     }
     let name = name(step);
     if !used {
