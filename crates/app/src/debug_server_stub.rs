@@ -15,6 +15,8 @@ pub(crate) mod claim {
     pub(crate) fn input() {}
 
     pub(crate) fn unchanged(_reason: &'static str) {}
+
+    pub(crate) fn wrote(_did: bool, _control: &'static str) {}
 }
 
 pub(crate) mod targets {

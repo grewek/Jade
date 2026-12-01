@@ -19,6 +19,8 @@ pub(super) enum Kind {
     Effect,
     /// The editor lost the focus with nothing to take it.
     Focus,
+    /// A step that is not an edit changed the text.
+    Write,
 }
 
 impl Kind {
@@ -35,6 +37,7 @@ impl Kind {
             Kind::SlowFrame => "slow frame",
             Kind::Effect => "no effect",
             Kind::Focus => "focus",
+            Kind::Write => "wrote without an edit",
         }
     }
 }
@@ -69,6 +72,28 @@ pub(super) struct Findings {
     /// How often each reason excused a step. Shown, so that a reason given
     /// too freely stands out.
     pub excuses: BTreeMap<String, u32>,
+    /// How often each exception let a step that is no edit write.
+    pub writes: BTreeMap<String, u32>,
+}
+
+fn count(counts: &mut BTreeMap<String, u32>, key: &str) {
+    match counts.get_mut(key) {
+        Some(times) => *times += 1,
+        None => {
+            counts.insert(key.to_owned(), 1);
+        }
+    }
+}
+
+/// `counts` as a section of the report; nothing when there are none.
+fn section(out: &mut String, title: &str, counts: &BTreeMap<String, u32>) {
+    if counts.is_empty() {
+        return;
+    }
+    let _ = write!(out, "\n\n{title}:");
+    for (key, times) in counts {
+        let _ = write!(out, "\n  {times:>6}  {key}");
+    }
 }
 
 /// `text` with every run of digits replaced by `#`.
@@ -110,12 +135,11 @@ impl Findings {
     }
 
     pub(super) fn excuse(&mut self, reason: &str) {
-        match self.excuses.get_mut(reason) {
-            Some(times) => *times += 1,
-            None => {
-                self.excuses.insert(reason.to_owned(), 1);
-            }
-        }
+        count(&mut self.excuses, reason);
+    }
+
+    pub(super) fn allowed_write(&mut self, write: &str) {
+        count(&mut self.writes, write);
     }
 
     /// A frame over its budget, which is a finding in a release build only.
@@ -157,12 +181,16 @@ impl Findings {
                 let _ = write!(out, "\n    {step}");
             }
         }
-        if !self.excuses.is_empty() {
-            out.push_str("\n\nsteps that changed nothing, by the reason given:");
-            for (reason, times) in &self.excuses {
-                let _ = write!(out, "\n  {times:>6}  {reason}");
-            }
-        }
+        section(
+            &mut out,
+            "writes by steps that are no edit, by what allows them",
+            &self.writes,
+        );
+        section(
+            &mut out,
+            "steps that changed nothing, by the reason given",
+            &self.excuses,
+        );
         out
     }
 }
@@ -213,6 +241,17 @@ mod tests {
         found.excuse("nothing to undo");
         assert!(found.report().ends_with("     2  nothing to undo"));
         assert!(!found.fails(false), "a reason is no finding");
+    }
+
+    #[test]
+    fn the_report_counts_the_allowed_writes() {
+        let mut found = Findings::default();
+        found.allowed_write("task checkbox: approved");
+        let report = found.report();
+        assert!(
+            report.ends_with("     1  task checkbox: approved"),
+            "{report}"
+        );
     }
 
     #[test]

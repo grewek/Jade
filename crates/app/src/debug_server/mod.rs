@@ -23,6 +23,7 @@ mod report_tests;
 pub(crate) mod targets;
 #[cfg(test)]
 pub(crate) mod test_client;
+mod text_state;
 
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;

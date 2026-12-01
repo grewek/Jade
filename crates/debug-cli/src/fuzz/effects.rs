@@ -20,7 +20,8 @@ const EDIT_KEYS: &[&str] = &[
     "ctrl-shift-z",
 ];
 
-fn is_edit(step: &Step) -> bool {
+/// Whether `step` is one that may change the text.
+pub(super) fn is_edit(step: &Step) -> bool {
     match step {
         Step::Type(_) | Step::Paste(_) => true,
         Step::Key(chord) => EDIT_KEYS.contains(chord),
@@ -32,15 +33,28 @@ fn on_editor(report: &InputReport) -> bool {
     matches!(report.receiver.as_deref(), Some("editor" | "editor-pane"))
 }
 
+/// `step` in the words of a finding.
+pub(super) fn name(step: &Step) -> String {
+    match step {
+        Step::Type(_) => "type".to_owned(),
+        Step::Paste(_) => "paste".to_owned(),
+        Step::Key(chord) => format!("key {chord}"),
+        Step::Click { .. } => "a click".to_owned(),
+        Step::Press(_) => "a press".to_owned(),
+        Step::Move(_) => "a move".to_owned(),
+        Step::Release => "a release".to_owned(),
+        Step::Scroll(_) => "a scroll".to_owned(),
+        Step::Resize(..) => "a resize".to_owned(),
+    }
+}
+
 /// What is wrong with the reply to `step`, in words that do not differ from
 /// one random step to the next, so that the same fault is one finding.
 pub(super) fn fault(step: &Step, report: &InputReport) -> Option<String> {
     let used = report.consumed == Consumed::Yes;
     let silent = report.revision == report.revision_after && report.unchanged.is_none();
-    let name = match step {
-        Step::Type(_) => "type".to_owned(),
-        Step::Paste(_) => "paste".to_owned(),
-        Step::Key(chord) => format!("key {chord}"),
+    match step {
+        Step::Type(_) | Step::Paste(_) | Step::Key(_) => {}
         Step::Click { .. } | Step::Press(_) => return pointer_fault(report),
         // What a move or release does depends on what the press before it hit,
         // and an edit ends a drag: they only have to arrive somewhere.
@@ -60,7 +74,8 @@ pub(super) fn fault(step: &Step, report: &InputReport) -> Option<String> {
             };
         }
         Step::Resize(..) => return None,
-    };
+    }
+    let name = name(step);
     if !used {
         Some(format!("{name} was not consumed"))
     } else if is_edit(step) && silent {

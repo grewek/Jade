@@ -2,6 +2,7 @@
 //! registered each frame, plus the pointer helpers for tables and regions.
 
 use super::*;
+use crate::debug_server::claim;
 #[allow(unused_imports)]
 use crate::text_editor::table;
 
@@ -39,7 +40,8 @@ pub(super) fn register_mouse_handling(
             {
                 cx.stop_propagation();
                 editor_entity.update(cx, |editor, cx| {
-                    editor.set_region_ratio(region, percent, window, cx);
+                    let did = editor.set_region_ratio(region, percent, window, cx);
+                    claim::wrote(did, "restore widths button");
                 });
                 return;
             }
@@ -53,10 +55,12 @@ pub(super) fn register_mouse_handling(
                 editor.column_hover = None;
                 match handle {
                     columns::handles::Handle::Add => {
-                        editor.add_region_column(region, window, cx);
+                        let did = editor.add_region_column(region, window, cx);
+                        claim::wrote(did, "add column button");
                     }
                     columns::handles::Handle::Unwrap => {
-                        editor.unwrap_region(region, window, cx);
+                        let did = editor.unwrap_region(region, window, cx);
+                        claim::wrote(did, "unwrap columns button");
                     }
                     columns::handles::Handle::Divider(divider) => {
                         let percent = {
@@ -96,7 +100,8 @@ pub(super) fn register_mouse_handling(
             cx.stop_propagation();
             editor_entity.update(cx, |editor, cx| match handle {
                 Handle::AddColumn(_) | Handle::AddRow(_) => {
-                    editor.add_at_handle(table, handle, window, cx);
+                    let did = editor.add_at_handle(table, handle, window, cx);
+                    claim::wrote(did, "table add button");
                 }
                 Handle::ColumnGrip(at) | Handle::RowGrip(at) => {
                     editor.table_drag = Some(TableDrag {
@@ -129,7 +134,7 @@ pub(super) fn register_mouse_handling(
             editor_entity.update(cx, |editor, cx| {
                 if editor.is_table_line_at(offset) || editor.buffer().selection().is_none() {
                     editor.place_from_pointer(offset, false);
-                    crate::debug_server::claim::input();
+                    claim::input();
                     cx.notify();
                 }
             });
@@ -149,7 +154,7 @@ pub(super) fn register_mouse_handling(
             {
                 return;
             }
-            crate::debug_server::claim::input();
+            claim::input();
             let Hit {
                 offset,
                 checkbox,
@@ -196,7 +201,7 @@ pub(super) fn register_mouse_handling(
             }
             let dialog = window.has_active_dialog(cx);
             if let Some(drag) = editor_entity.read(cx).column_drag.clone() {
-                crate::debug_server::claim::input();
+                claim::input();
                 let percent = column_drag_percent(
                     editor_entity.read(cx),
                     &view,
@@ -213,7 +218,7 @@ pub(super) fn register_mouse_handling(
                 return;
             }
             if let Some(drag) = editor_entity.read(cx).table_drag {
-                crate::debug_server::claim::input();
+                claim::input();
                 let over =
                     drop_for_pointer(editor_entity.read(cx), &view, drag, event.position, window);
                 if let Some(over) = over.filter(|&o| !dialog && o != drag.over) {
@@ -281,7 +286,7 @@ pub(super) fn register_mouse_handling(
             if dialog {
                 return;
             }
-            crate::debug_server::claim::input();
+            claim::input();
             let offset = offset_for_position(editor_entity.read(cx), &view, event.position, window);
             editor_entity.update(cx, |editor, cx| {
                 let offset = editor.clamp_to_cell(offset);
@@ -297,7 +302,7 @@ pub(super) fn register_mouse_handling(
         }
         editor_entity.update(cx, |editor, cx| {
             if editor.is_dragging || editor.table_drag.is_some() || editor.column_drag.is_some() {
-                crate::debug_server::claim::input();
+                claim::input();
             }
             if editor.table_drag.is_some() {
                 editor.finish_table_drag(window, cx);
