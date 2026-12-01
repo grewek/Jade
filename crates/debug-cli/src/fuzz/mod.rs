@@ -112,7 +112,7 @@ pub(crate) fn fuzz(args: FuzzArgs) -> Result<(), String> {
 fn shrink_one(bin: &Path, args: &FuzzArgs, text: &str) -> Result<(), String> {
     for index in 0..args.runs {
         let seed = args.seed.wrapping_add(u64::from(index));
-        let mut script = script::Script::from_seed(seed, args.steps);
+        let script = script::Script::from_seed(seed, args.steps);
         let mut findings = findings::Findings::default();
         let quiet = run::How {
             quiet: true,
@@ -133,25 +133,30 @@ fn shrink_one(bin: &Path, args: &FuzzArgs, text: &str) -> Result<(), String> {
             until: Some(&sought),
             ..quiet
         };
-        let replay = |trial: &script::Script| {
-            let mut seen = findings::Findings::default();
-            run::run(bin, seed, trial, until, &mut seen)?;
-            Ok::<_, String>(seen.has(&sought))
-        };
-        // What came after the finding played no part in it.
-        let taken = run::run(
-            bin,
-            seed,
-            &script,
-            until,
-            &mut findings::Findings::default(),
-        )?;
-        script.steps.truncate(taken);
-        let shrunk = shrink::shrink(script, replay)?;
+        let shrunk = shorten(bin, seed, script, until)?;
         println!("{}", shrunk.describe());
         return confirm(bin, seed, &shrunk.script, until);
     }
     Err(format!("no seed showed a finding with {text:?}"))
+}
+
+/// Shortens `script`, which has to show the finding `how` runs until: every
+/// try is a run of its own, on a new app.
+fn shorten(
+    bin: &Path,
+    seed: u64,
+    mut script: script::Script,
+    how: run::How<'_>,
+) -> Result<shrink::Shrunk, String> {
+    let sought = how.until.ok_or("nothing to look for")?;
+    // What came after the finding played no part in it.
+    let taken = run::run(bin, seed, &script, how, &mut findings::Findings::default())?;
+    script.steps.truncate(taken);
+    shrink::shrink(script, |trial| {
+        let mut seen = findings::Findings::default();
+        run::run(bin, seed, trial, how, &mut seen)?;
+        Ok(seen.has(sought))
+    })
 }
 
 /// Runs the shortened script once more and prints what the app answered.
