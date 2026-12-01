@@ -155,6 +155,12 @@ fn unique<'a>(registry: &'a [Entry], name: &str) -> Result<&'a Entry, String> {
     Ok(entry)
 }
 
+/// The bounds of the one element called `name`, if it is on screen.
+pub(super) fn bounds(name: &str) -> Option<Bounds<Pixels>> {
+    let registry = REGISTRY.lock().ok()?;
+    unique(&registry, name).ok().map(|entry| entry.bounds)
+}
+
 /// Center of the visible part of the one element called `name`.
 pub(super) fn resolve(name: &str) -> Result<Point, String> {
     let Ok(registry) = REGISTRY.lock() else {

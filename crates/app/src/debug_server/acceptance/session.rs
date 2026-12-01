@@ -18,8 +18,8 @@ use tempfile::TempDir;
 use super::format::{ClickAt, Scenario, Step, parse_size};
 use crate::JadeApp;
 use crate::assets::JadeAssets;
-use crate::debug_server::{capture, commands};
-use crate::text_editor::{Editor, PaintedFrame, PaintedLine, last_painted_frame};
+use crate::debug_server::{capture, commands, places};
+use crate::text_editor::{Editor, PaintedFrame, last_painted_frame};
 
 const NOTE: &str = "Note";
 /// Frames drawn after a step: an edit, its repaint and any deferred notify.
@@ -28,10 +28,6 @@ const FRAMES_PER_STEP: usize = 3;
 const DRAG_STEPS: u8 = 8;
 /// Makes the paint trace and frame clock record; no socket is bound.
 const ENV_VAR: &str = "JADE_DEBUG_SOCKET";
-
-/// The old path draws a table as a box, which the input method's caret
-/// rectangle does not follow: positions in one are not known.
-const NO_TABLE_POSITIONS: &str = "this rendering path reports no positions inside tables";
 
 /// Why a step did not run, or a position is not known.
 #[derive(Debug)]
@@ -301,40 +297,14 @@ impl Session {
         })
     }
 
-    /// Where the caret would be drawn at `line`/`col`, from the input method's
-    /// caret rectangle; `None` when there is no such place or its line is not
-    /// drawn.
     fn bounds_at(&mut self, line: usize, col: usize) -> Result<Option<Bounds<Pixels>>, String> {
-        // The editor is only asked about lines drawn with a height: its caret
-        // rectangle underflows for a hidden line, such as one inside a drawn
-        // formula block, and a debug build panics.
-        let drawn = |l: &PaintedLine| l.line == line && l.height > 0.;
-        if !last_painted_frame().lines.iter().any(drawn) {
-            return Ok(None);
-        }
         let editor = self.editor()?;
-        let bounds = self.target("editor")?;
-        self.in_window(|window, cx| {
-            editor.update(cx, |editor, cx| {
-                let utf16 = utf16_offset(editor.buffer().text(), line, col)?;
-                editor.bounds_for_range(utf16..utf16, bounds, window, cx)
-            })
-        })
+        self.in_window(|window, cx| places::bounds_at(&editor, (line, col), window, cx))
     }
 
     pub(super) fn in_table(&mut self, line: usize) -> Result<bool, String> {
         let editor = self.editor()?;
-        Ok(self.cx.update(|cx| {
-            let editor = editor.read(cx);
-            let start: usize = editor
-                .buffer()
-                .text()
-                .split_inclusive('\n')
-                .take(line)
-                .map(str::len)
-                .sum();
-            editor.is_table_line_at(start)
-        }))
+        Ok(self.cx.update(|cx| places::in_table(&editor, line, cx)))
     }
 
     pub(super) fn caret_bounds(&mut self) -> Result<Option<Bounds<Pixels>>, String> {
@@ -355,20 +325,12 @@ impl Session {
     /// moving the caret.
     pub(super) fn point_of(&mut self, line: usize, col: usize) -> Result<Point, StepError> {
         if self.in_table(line).map_err(StepError::Failed)? {
-            return Err(StepError::Unsupported(NO_TABLE_POSITIONS.into()));
+            return Err(StepError::Unsupported(places::NO_TABLE_POSITIONS.into()));
         }
-        let caret = self.bounds_at(line, col).map_err(StepError::Failed)?;
-        let caret = caret.ok_or_else(|| {
-            StepError::Failed(format!(
-                "line {line} col {col} does not exist or is not on screen"
-            ))
-        })?;
-        let middle = caret.origin.y + caret.size.height / 2.;
-        Ok(Point {
-            // Just inside the character, so the click is not on its boundary.
-            x: f32::from(caret.origin.x) + 1.,
-            y: middle.into(),
-        })
+        let editor = self.editor().map_err(StepError::Failed)?;
+        self.in_window(|window, cx| places::point_of(&editor, (line, col), window, cx))
+            .and_then(|point| point)
+            .map_err(StepError::Failed)
     }
 
     pub(super) fn text(&mut self) -> Result<String, String> {
@@ -412,17 +374,4 @@ fn click(at: Location) -> Command {
         count: 1,
         modifiers: Modifiers::default(),
     }
-}
-
-/// The UTF-16 offset of a line and character column, if the text has them.
-fn utf16_offset(text: &str, line: usize, col: usize) -> Option<usize> {
-    let mut lines = text.split('\n');
-    let before: usize = lines
-        .by_ref()
-        .take(line)
-        .map(|l| l.encode_utf16().count() + 1)
-        .sum();
-    let found = lines.next()?;
-    let in_line = found.chars().take(col).map(char::len_utf16).sum::<usize>();
-    (found.chars().count() >= col).then_some(before + in_line)
 }

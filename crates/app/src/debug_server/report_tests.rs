@@ -12,6 +12,7 @@ use crate::JadeApp;
 use crate::app::{DeleteNote, RenameNote};
 
 mod checkpoint_tests;
+mod places_tests;
 mod writes_tests;
 
 /// Where the third line's checkbox and the first region's divider grip are

@@ -390,6 +390,34 @@ impl PaintedFrame {
     }
 }
 
+/// The lines the last traced frame drew with a height, for the places a client
+/// names by line and column.
+static DRAWN_LINES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+pub(crate) fn line_is_drawn(line: usize) -> bool {
+    DRAWN_LINES.lock().is_ok_and(|drawn| drawn.contains(&line))
+}
+
+impl PaintTrace {
+    fn keep_drawn_lines(&self) {
+        let Ok(mut drawn) = DRAWN_LINES.lock() else {
+            return;
+        };
+        let top_level = self.lines.iter().map(|l| (l.index, l.height));
+        let columns = self.regions.iter().flat_map(|r| &r.columns);
+        let in_regions = columns
+            .flat_map(|c| &c.lines)
+            .map(|&(line, _, _, height)| (line, height));
+        drawn.clear();
+        drawn.extend(
+            top_level
+                .chain(in_regions)
+                .filter(|&(_, height)| height > 0.)
+                .map(|(line, _)| line),
+        );
+    }
+}
+
 /// The problems of every frame painted since the last call, since a bug that
 /// the next frame mends leaves no mark on the last one.
 static PROBLEMS_SINCE: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -451,6 +479,7 @@ impl Drop for PaintTrace {
         if let Ok(mut all) = PROBLEMS_SINCE.lock() {
             keep_problems(&mut all, &problems);
         }
+        self.keep_drawn_lines();
         #[cfg(test)]
         if let Ok(mut painted) = LAST_FRAME.lock() {
             *painted = self.painted(&problems);

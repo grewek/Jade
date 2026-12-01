@@ -6,7 +6,7 @@ use jade_debug_protocol::{
     Answer, AppState, Command, EditorState, Event, Fault, MAX_TEXT_BYTES, Query, ThemeState, Topic,
 };
 
-use super::{faults, input, report};
+use super::{faults, input, places, report};
 use crate::JadeApp;
 use crate::theme::{Kind, Role, ThemeEngine};
 
@@ -162,6 +162,8 @@ fn inject(command: &Command, app: &WeakEntity<JadeApp>, cx: &mut App) -> Answer 
         });
     }
     let applied = handle.update(cx, |_, window, cx| {
+        let editor = app.read(cx).editor().cloned();
+        let command = &places::resolve(command.clone(), editor.as_ref(), window, cx)?;
         let before = report::look(app.read(cx), window, cx);
         let kept = faults::is(Fault::SaveStale)
             .then(|| editor_text(app.read(cx), cx))
