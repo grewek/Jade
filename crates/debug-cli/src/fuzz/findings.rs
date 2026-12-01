@@ -73,6 +73,22 @@ pub(super) struct Finding {
     pub times: u32,
 }
 
+/// A finding to look for again: its kind, and its text without the numbers.
+#[derive(Debug, Clone)]
+pub(super) struct Target {
+    kind: Kind,
+    signature: String,
+}
+
+impl Finding {
+    pub(super) fn target(&self) -> Target {
+        Target {
+            kind: self.kind,
+            signature: signature(&self.text),
+        }
+    }
+}
+
 /// Most different findings kept; further ones are only counted.
 const MAX_FINDINGS: usize = 100;
 
@@ -160,6 +176,16 @@ impl Findings {
             times: 1,
         });
         true
+    }
+
+    pub(super) fn get(&self, sought: &Target) -> Option<&Finding> {
+        self.list
+            .iter()
+            .find(|f| f.kind == sought.kind && signature(&f.text) == sought.signature)
+    }
+
+    pub(super) fn has(&self, sought: &Target) -> bool {
+        self.get(sought).is_some()
     }
 
     pub(super) fn excuse(&mut self, reason: &str) {
@@ -289,6 +315,18 @@ mod tests {
             report.contains("--seed 2 --runs 1 --steps 1\n    key up"),
             "{report}"
         );
+    }
+
+    #[test]
+    fn a_finding_is_found_again_by_its_kind_and_text_without_numbers() {
+        let mut found = Findings::default();
+        found.add(Kind::Invariant, "line 3 is wrong", || seen(1, 2));
+        let sought = found.list[0].target();
+        let mut later = Findings::default();
+        later.add(Kind::Typed, "line 3 is wrong", || seen(1, 1));
+        assert!(!later.has(&sought), "another kind");
+        later.add(Kind::Invariant, "line 41 is wrong", || seen(1, 1));
+        assert!(later.has(&sought));
     }
 
     #[test]

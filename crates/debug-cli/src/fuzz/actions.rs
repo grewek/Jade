@@ -59,6 +59,9 @@ pub(super) enum Step {
     /// The app's clock moves on by this many milliseconds, so that what waits
     /// for time, such as the autosave, can happen between two other steps.
     Wait(u32),
+    /// The fuzzer's own checks of the saved file and of undo and redo. No
+    /// random step: a script has one at fixed places.
+    Checkpoint,
 }
 
 impl fmt::Display for Step {
@@ -87,6 +90,7 @@ impl fmt::Display for Step {
             Step::Scroll(dy) => write!(f, "scroll {dy}"),
             Step::Resize(w, h) => write!(f, "resize {w}x{h}"),
             Step::Wait(ms) => write!(f, "wait {ms} ms"),
+            Step::Checkpoint => f.write_str("checkpoint: autosave, undo and redo"),
         }
     }
 }
@@ -273,11 +277,10 @@ fn drag_spot(rng: &mut Rng) -> Spot {
     spot
 }
 
-/// The note a run starts with.
-pub(super) fn note(rng: &mut Rng) -> String {
+/// The blocks of the note a run starts with.
+pub(super) fn note(rng: &mut Rng) -> Vec<&'static str> {
     let count = rng.between(1, MAX_NOTE_BLOCKS);
-    let blocks: Vec<&str> = (0..count).map(|_| *rng.pick(BLOCKS)).collect();
-    blocks.join("\n\n")
+    (0..count).map(|_| *rng.pick(BLOCKS)).collect()
 }
 
 /// The next step. `held` is whether the button is down after the steps chosen
@@ -341,7 +344,7 @@ fn other_step(rng: &mut Rng, held: bool) -> Step {
 mod tests {
     use super::*;
 
-    fn run(seed: u64) -> (String, Vec<Step>) {
+    fn run(seed: u64) -> (Vec<&'static str>, Vec<Step>) {
         let mut rng = Rng::new(seed);
         let note = note(&mut rng);
         let mut held = false;
@@ -375,6 +378,7 @@ mod tests {
                 }
                 Step::Wait(ms) => assert!(*ms <= MAX_WAIT_MS),
                 Step::Key(_) | Step::Release => {}
+                Step::Checkpoint => panic!("no random step"),
             }
         }
         assert_eq!(kinds.len(), 10);

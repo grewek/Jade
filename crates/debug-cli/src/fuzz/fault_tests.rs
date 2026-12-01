@@ -10,6 +10,7 @@ use jade_debug_protocol::Fault;
 
 use super::findings::{Findings, Kind};
 use super::run;
+use super::script::Script;
 
 /// A run that reports nothing by itself, long enough to meet every kind of step.
 const SEED: u64 = 51;
@@ -97,7 +98,12 @@ fn app() -> PathBuf {
 
 fn fuzz(fault: Option<Fault>) -> Findings {
     let mut findings = Findings::default();
-    run::run(&app(), (SEED, STEPS), (false, fault), &mut findings)
+    let how = run::How {
+        fault,
+        ..Default::default()
+    };
+    let script = Script::from_seed(SEED, STEPS);
+    run::run(&app(), SEED, &script, how, &mut findings)
         .unwrap_or_else(|why| panic!("{fault:?}: the fuzzer failed: {why}"));
     findings
 }
