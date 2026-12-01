@@ -18,6 +18,10 @@ const NO_REPLY: &str = "no reply from the UI thread";
 /// How long a process that stopped answering gets to finish exiting.
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 
+fn note_path(vault: &Path) -> PathBuf {
+    vault.join(format!("{NOTE}.md"))
+}
+
 /// Why the app did not answer.
 #[derive(Debug)]
 pub(super) enum Gone {
@@ -41,7 +45,7 @@ impl App {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&vault).map_err(io)?;
         std::fs::create_dir_all(&config).map_err(io)?;
-        std::fs::write(vault.join(format!("{NOTE}.md")), note).map_err(io)?;
+        std::fs::write(note_path(&vault), note).map_err(io)?;
         let socket = dir.join("sock");
         let mut command = std::process::Command::new(bin);
         command
@@ -87,6 +91,12 @@ impl App {
                 _ => return Gone::Hang(symptom.to_owned()),
             }
         }
+    }
+
+    /// The note's file as it is now.
+    pub(super) fn saved_note(&self) -> Result<Vec<u8>, String> {
+        let path = note_path(&self.dir.join("vault"));
+        std::fs::read(&path).map_err(|err| format!("{}: {err}", path.display()))
     }
 
     /// Quits the app; a panic on the way out is still a crash.

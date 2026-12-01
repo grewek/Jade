@@ -16,6 +16,7 @@ use super::rng::Rng;
 use super::writes::Gestures;
 use crate::render::input_text;
 
+mod checkpoints;
 mod text_checks;
 
 /// How the app's error for typed text that reached nothing starts.
@@ -77,6 +78,8 @@ struct Run<'a> {
     first_frame_next: bool,
     /// The text as the last step left it.
     state: TextState,
+    /// The text at the last checkpoint.
+    checkpoint: String,
     /// What the left button was sent to do in the step being taken.
     gestures: Gestures,
     findings: &'a mut Findings,
@@ -480,8 +483,7 @@ impl Run<'_> {
         self.ask_build()?;
         self.open_note()?;
         self.check()?;
-        // Also empties what wrote before the first step.
-        self.state = self.text_state()?;
+        self.set_checkpoint()?;
         let mut held = false;
         for number in 1..=steps {
             let step = actions::step(rng, &mut held);
@@ -494,6 +496,10 @@ impl Run<'_> {
                 eprintln!("seed {} step {number}: {step}", self.seed);
             }
             self.take(&step)?;
+            if number % checkpoints::EVERY == 0 || number == steps {
+                self.checkpoint()?;
+                self.check()?;
+            }
         }
         Ok(())
     }
@@ -520,6 +526,7 @@ pub(super) fn run(
         last_frame: 0,
         first_frame_next: true,
         state: TextState::default(),
+        checkpoint: String::new(),
         gestures: Gestures::default(),
         findings,
     };

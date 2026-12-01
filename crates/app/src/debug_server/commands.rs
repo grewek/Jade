@@ -37,6 +37,8 @@ pub(super) fn execute(command: Command, app: &WeakEntity<JadeApp>, cx: &mut App)
         Command::Query {
             what: Query::TextState,
         } => super::text_state::query(app, cx),
+        Command::MarkHistory => super::text_state::mark_history(app, cx),
+        Command::AdvanceClock { ms } => super::clock::request(ms),
         Command::SetTheme { id } => match ThemeEngine::set(&id, cx) {
             Ok(()) => Answer::Ok,
             Err(messages) => error(messages.join("; ")),

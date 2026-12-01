@@ -22,6 +22,8 @@ observe
   build                         whether the app is a debug or release build
   text-state                    the note's text revision and checksum, and the
                                 controls that wrote since it was last asked
+  mark-history                  set the history checkpoint (see text-state)
+  advance-clock MS              move a headless app's clock on, e.g. to autosave
   invariants                    check the caret, the patched state and the frames since the
                                 last check (fails and lists what is wrong)
   memory | size                 process memory | window size
@@ -167,11 +169,7 @@ pub(crate) fn parse_action(words: &[String]) -> Result<Action, String> {
         "app" => send(Command::Query {
             what: Query::AppState,
         }),
-        "theme" => match pos.as_slice() {
-            [] => send(Command::Query { what: Query::Theme }),
-            [id] => send(Command::SetTheme { id: (*id).into() }),
-            _ => Err("theme takes at most one ID".into()),
-        },
+        "theme" => theme_command(&pos),
         "invariants" => send(Command::Query {
             what: Query::Invariants,
         }),
@@ -182,6 +180,8 @@ pub(crate) fn parse_action(words: &[String]) -> Result<Action, String> {
             what: Query::WindowSize,
         }),
         "build" => query(Query::Build),
+        "mark-history" => send(Command::MarkHistory),
+        "advance-clock" => clock_command(&pos),
         "text-state" => query(Query::TextState),
         "quit" => send(Command::Quit),
         "focus" => send(Command::FocusEditor),
@@ -262,6 +262,23 @@ fn clipboard_command(words: &[String]) -> Result<Action, String> {
     Ok(Action::Send(Command::SetClipboard {
         text: unescape(&words.join(" ")),
     }))
+}
+
+fn theme_command(pos: &[&str]) -> Result<Action, String> {
+    match pos {
+        [] => query(Query::Theme),
+        [id] => Ok(Action::Send(Command::SetTheme { id: (*id).into() })),
+        _ => Err("theme takes at most one ID".into()),
+    }
+}
+
+fn clock_command(pos: &[&str]) -> Result<Action, String> {
+    let bad = || "advance-clock needs a number of milliseconds".to_owned();
+    let [ms] = pos else {
+        return Err(bad());
+    };
+    let ms = ms.parse().map_err(|_| bad())?;
+    Ok(Action::Send(Command::AdvanceClock { ms }))
 }
 
 fn resize_command(pos: &[&str]) -> Result<Action, String> {

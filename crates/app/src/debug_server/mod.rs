@@ -9,6 +9,7 @@ mod acceptance;
 mod capture;
 pub(crate) mod claim;
 mod client;
+mod clock;
 mod commands;
 pub(crate) mod frames;
 #[cfg(feature = "debug-socket")]

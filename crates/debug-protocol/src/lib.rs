@@ -164,6 +164,14 @@ pub enum Command {
         modifiers: Modifiers,
     },
     ListTargets,
+    /// Sets the history checkpoint here and ends the undo group, so that no
+    /// later edit merges into a step from before it. See [`TextState::since_mark`].
+    MarkHistory,
+    /// Moves the app's clock on, so that what waits for time happens, such as
+    /// the autosave. A headless app only: its clock does not move by itself.
+    AdvanceClock {
+        ms: u32,
+    },
     /// Puts `text` on the clipboard, so a paste can be driven. In a live
     /// window this is the system's clipboard.
     SetClipboard {
@@ -482,6 +490,23 @@ pub struct TextState {
     /// The caret is in a plain paragraph, with no selection and no IME
     /// composition: typed text goes in as it is.
     pub types_literally: bool,
+    /// The steps there are to undo.
+    pub undo_depth: usize,
+    /// How far back the checkpoint of [`Command::MarkHistory`] is; without
+    /// one, the checkpoint is where the editor opened.
+    pub since_mark: SinceMark,
+}
+
+/// Where the history checkpoint is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SinceMark {
+    /// Undoing this many steps gives the text of the checkpoint.
+    Steps(usize),
+    /// Steps newer than the checkpoint were dropped: the history is capped.
+    #[default]
+    Dropped,
+    /// Undo went back past the checkpoint.
+    Rewound,
 }
 
 /// Longest slice `Command::ReadEditorText` returns.

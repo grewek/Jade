@@ -11,6 +11,7 @@ use super::commands::execute;
 use crate::JadeApp;
 use crate::app::{DeleteNote, RenameNote};
 
+mod checkpoint_tests;
 mod writes_tests;
 
 /// Where the third line's checkbox and the first region's divider grip are
@@ -72,6 +73,10 @@ impl App {
     fn run(&mut self, cx: &mut TestAppContext, command: Command) -> Answer {
         let app = self.app.downgrade();
         let answer = cx.update(|cx| execute(command, &app, cx));
+        // As the headless loop does.
+        if let Some(step) = super::clock::take_step() {
+            cx.executor().advance_clock(step);
+        }
         self.draw(cx);
         answer
     }

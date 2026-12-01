@@ -20,7 +20,7 @@ impl Run<'_> {
     }
 
     /// The whole note, which the app hands out in slices.
-    fn read_text(&mut self) -> Result<String, Stop> {
+    pub(super) fn read_text(&mut self) -> Result<String, Stop> {
         let mut text = String::new();
         loop {
             let command = Command::ReadEditorText {
