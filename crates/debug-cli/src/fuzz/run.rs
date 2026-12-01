@@ -465,10 +465,12 @@ impl Run<'_> {
 
     /// Takes `step` and checks what it came to.
     fn take(&mut self, step: &Step) -> Result<(), Stop> {
+        let typing = self.before_typing(step)?;
         self.gestures = Gestures::default();
         if let Some(report) = self.perform(step)? {
             self.judge(step, &report);
         }
+        self.check_typed(step, typing)?;
         self.return_to_the_note()?;
         self.check_writes(step)?;
         self.check()

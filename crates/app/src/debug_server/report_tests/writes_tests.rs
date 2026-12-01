@@ -132,11 +132,18 @@ fn the_restore_widths_button_names_itself(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn keys_name_no_control(cx: &mut TestAppContext) {
+fn keys_name_no_control_and_the_query_says_where_typing_goes_in_as_it_is(cx: &mut TestAppContext) {
     let (mut app, before) = start(cx, "plain words\n\n- a list item");
+    assert!(before.types_literally);
     app.input(cx, key("delete"));
     let after = text_state(&mut app, cx);
     assert!(after.written_by.is_empty(), "{after:?}");
     assert_ne!(after.checksum, before.checksum);
     assert_eq!(after.len, before.len - 1);
+
+    app.input(cx, chord("right", false, true));
+    assert!(!text_state(&mut app, cx).types_literally, "a selection");
+    app.input(cx, key("down"));
+    app.input(cx, key("down"));
+    assert!(!text_state(&mut app, cx).types_literally, "a list item");
 }

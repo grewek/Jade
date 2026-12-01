@@ -478,6 +478,10 @@ pub struct TextState {
     /// edit, e.g. "task checkbox". Keys and typed text name none. Reading
     /// empties it.
     pub written_by: Vec<String>,
+    pub cursor: usize,
+    /// The caret is in a plain paragraph, with no selection and no IME
+    /// composition: typed text goes in as it is.
+    pub types_literally: bool,
 }
 
 /// Longest slice `Command::ReadEditorText` returns.

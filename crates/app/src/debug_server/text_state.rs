@@ -34,6 +34,8 @@ pub(super) fn query(app: &WeakEntity<JadeApp>, cx: &App) -> Answer {
         });
         state.len = buffer.text().len();
         state.checksum = hasher.finish();
+        state.cursor = buffer.cursor();
+        state.types_literally = editor.types_literally();
     }
     Answer::TextState(state)
 }
