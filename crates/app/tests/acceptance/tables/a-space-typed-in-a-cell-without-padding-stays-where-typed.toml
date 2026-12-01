@@ -12,13 +12,7 @@ note = """
 """
 
 [[step]]
-key = "down"
-
-[[step]]
-key = "down"
-
-[[step]]
-key = "end"
+click = { line = 2, col = 2 }
 
 [[step]]
 type = " two"
