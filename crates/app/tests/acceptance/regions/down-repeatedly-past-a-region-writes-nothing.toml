@@ -1,0 +1,38 @@
+id = "down-repeatedly-past-a-region-writes-nothing"
+spec = ["V-4", "P-1"]
+source = "#195"
+from_stage = 9
+# `down` again and again past the region at the end of a note. The old path
+# inserted two newlines this way, shown with its own `::: columns` syntax.
+note = """
+<jade-columns>
+<jade-column>
+left
+</jade-column>
+<jade-column>
+right
+</jade-column>
+</jade-columns>"""
+
+[[step]]
+click = { line = 5, col = 5 }
+
+[[step]]
+key = "down"
+
+[[step]]
+key = "down"
+
+[[step]]
+key = "down"
+
+[[expect]]
+text = """
+<jade-columns>
+<jade-column>
+left
+</jade-column>
+<jade-column>
+right
+</jade-column>
+</jade-columns>"""

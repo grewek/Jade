@@ -20,6 +20,8 @@ observe
   frames [--raw]                recent editor frame times vs the 16.66ms budget
   theme [ID]                    active theme, or switch to ID for this run (not saved)
   build                         whether the app is a debug or release build
+  text-state                    the note's text revision and checksum, and the
+                                controls that wrote since it was last asked
   invariants                    check the caret, the patched state and the frames since the
                                 last check (fails and lists what is wrong)
   memory | size                 process memory | window size
@@ -146,6 +148,10 @@ fn reject_unknown(flags: &[&str], known: &[&str]) -> Result<(), String> {
     }
 }
 
+fn query(what: Query) -> Result<Action, String> {
+    Ok(Action::Send(Command::Query { what }))
+}
+
 pub(crate) fn parse_action(words: &[String]) -> Result<Action, String> {
     let Some((name, rest)) = words.split_first() else {
         return Ok(Action::Help);
@@ -175,7 +181,8 @@ pub(crate) fn parse_action(words: &[String]) -> Result<Action, String> {
         "size" => send(Command::Query {
             what: Query::WindowSize,
         }),
-        "build" => send(Command::Query { what: Query::Build }),
+        "build" => query(Query::Build),
+        "text-state" => query(Query::TextState),
         "quit" => send(Command::Quit),
         "focus" => send(Command::FocusEditor),
         "clipboard" => clipboard_command(rest),

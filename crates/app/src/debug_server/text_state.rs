@@ -1,0 +1,39 @@
+//! The text-state query: what the fuzzer compares to tell whether a step
+//! wrote, and who it was.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use gpui_kit::{App, WeakEntity};
+use jade_debug_protocol::{Answer, TextRevision, TextState};
+
+use super::claim;
+use crate::JadeApp;
+
+pub(super) fn query(app: &WeakEntity<JadeApp>, cx: &App) -> Answer {
+    let Some(app) = app.upgrade() else {
+        return Answer::Error {
+            message: "the app window is gone".into(),
+        };
+    };
+    let mut state = TextState {
+        written_by: claim::take_writes()
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        ..Default::default()
+    };
+    if let Some(editor) = app.read(cx).editor() {
+        let id = editor.entity_id().as_u64();
+        let editor = editor.read(cx);
+        let buffer = editor.buffer();
+        let mut hasher = DefaultHasher::new();
+        buffer.text().hash(&mut hasher);
+        state.revision = Some(TextRevision {
+            editor: id,
+            edits: editor.revision(),
+        });
+        state.len = buffer.text().len();
+        state.checksum = hasher.finish();
+    }
+    Answer::TextState(state)
+}

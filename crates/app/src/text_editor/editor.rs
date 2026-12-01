@@ -237,6 +237,7 @@ impl Editor {
             new_end_byte: mark + 1,
         };
         self.record_edit(edit, window, cx);
+        crate::debug_server::claim::wrote(true, "task checkbox");
         self.keep_view_off_caret();
     }
 

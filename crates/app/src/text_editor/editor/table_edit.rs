@@ -680,7 +680,7 @@ impl Editor {
         handle: Handle,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let columns = self.document_cache.borrow().tables()[table].columns.len();
         self.edit_table(table, window, cx, |old| match handle {
             Handle::AddColumn(b) if b < columns => table::ops::apply(old, 0, b, Op::ColumnLeft),
@@ -692,7 +692,7 @@ impl Editor {
                 table::ops::apply(old, row, 0, Op::RowBelow)
             }
             _ => None,
-        });
+        })
     }
 
     /// The end of a grip drag: moves the column or row to the drop boundary.
@@ -704,12 +704,13 @@ impl Editor {
         let Some(TableDrag { table, grip, over }) = self.table_drag.take() else {
             return;
         };
-        self.edit_table(table, window, cx, |old| match grip {
+        let did = self.edit_table(table, window, cx, |old| match grip {
             Handle::ColumnGrip(from) => table::ops::move_column(old, from, over, 0),
             // Row `r` is line `r + 1`; boundary `over` is the top of row `over`.
             Handle::RowGrip(from) => table::ops::move_row(old, from + 1, over + 1, 0),
             _ => None,
         });
+        crate::debug_server::claim::wrote(did, "table grip drag");
         cx.notify();
     }
 
