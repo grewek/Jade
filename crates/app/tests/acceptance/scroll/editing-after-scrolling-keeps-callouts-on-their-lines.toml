@@ -3,9 +3,11 @@ spec = []
 source = "#140, fuzz seed 60"
 from_stage = 6
 size = "1000x700"
-# Case 9 (T3): a note long enough to scroll with a columns region and an
-# open callout. Needs the scroll, the click, the typed fence, the scroll back
-# and the undo.
+# Case 9 (T3). Needs the columns region: without it the old path passes. The
+# old path knows only `::: columns`, with which the scenario failed (callouts
+# 208 px off); SPEC has `<jade-columns>` (B-COL), which the old path reads as
+# text, so on it this passes and tests the new core from stage 6. Also needs the
+# scroll, the click, the typed fence, the scroll back and the undo.
 note = '''
 # A heading
 
@@ -19,15 +21,14 @@ A paragraph with **bold**, *italic*, `code` and a [[Note]] link. It is long enou
 > a quote
 > on two lines
 
-::: columns
-
+<jade-columns>
+<jade-column>
 left side
-
----
-
+</jade-column>
+<jade-column>
 right side
-
-:::
+</jade-column>
+</jade-columns>
 
 > [!note]- A folded callout
 > with a body
@@ -58,7 +59,7 @@ Inline $a^2 + b^2$ and a very-long-word-without-any-space-to-break-it-at-all-her
 scroll = { dy = -652.0 }
 
 [[step]]
-click = { line = 22, col = 3 }
+click = { line = 21, col = 3 }
 
 [[step]]
 type = "\n~~~"
