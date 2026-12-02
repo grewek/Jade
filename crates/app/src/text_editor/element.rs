@@ -2436,7 +2436,6 @@ mod tests {
     fn region_controls_hover_press_and_drag(cx: &mut TestAppContext) {
         use super::super::columns;
         use super::super::columns::handles::ColumnDrag;
-
         use super::px;
         use super::{FrameView, LineLayout, RowCache};
         use super::{column_drag_percent, column_handle_for_pointer, column_hover_for_pointer};
