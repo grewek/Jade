@@ -1,0 +1,73 @@
+id = "editing-after-scrolling-keeps-callouts-on-their-lines"
+spec = []
+source = "#140, fuzz seed 60"
+from_stage = 6
+size = "1000x700"
+# Case 9 (T3): a note long enough to scroll with a columns region and an
+# open callout. Needs the scroll, the click, the typed fence, the scroll back
+# and the undo.
+note = '''
+# A heading
+
+A paragraph with **bold**, *italic*, `code` and a [[Note]] link. It is long enough to wrap onto a second row in a narrow window.
+
+- one
+- two
+    - nested
+- [ ] a task
+
+> a quote
+> on two lines
+
+::: columns
+
+left side
+
+---
+
+right side
+
+:::
+
+> [!note]- A folded callout
+> with a body
+
+```rust
+fn main() {}
+```
+
+$$
+\sum_{i=0}^{n} x_i
+$$
+
+> [!warning] An open callout
+> body
+> - with a list
+
+| Name | Notes |
+| --- | --- |
+| a | $x$ and more words in a cell |
+| b |  |
+
+---
+
+Inline $a^2 + b^2$ and a very-long-word-without-any-space-to-break-it-at-all-here.
+'''
+
+[[step]]
+scroll = { dy = -652.0 }
+
+[[step]]
+click = { line = 22, col = 3 }
+
+[[step]]
+type = "\n~~~"
+
+[[step]]
+scroll = { dy = -602.0 }
+
+[[step]]
+undo = {}
+
+[[expect]]
+every_frame_consistent = true

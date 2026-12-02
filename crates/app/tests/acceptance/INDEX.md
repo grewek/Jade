@@ -26,12 +26,14 @@ Generated from the scenario files; do not edit. After changing one, run
 | [shrunk-columns-keep-words-whole](tables/shrunk-columns-keep-words-whole.toml) | B-TAB-5 | 5 | 089ceb9 |
 | [spaces-typed-at-a-cells-end-keep-the-row-height](tables/spaces-typed-at-a-cells-end-keep-the-row-height.toml) | B-TAB-3 | 5 | 63d90f7 |
 | [the-edited-cell-is-left-aligned](tables/the-edited-cell-is-left-aligned.toml) | B-TAB-7 | 5 | 5d63880 |
+| [undo-in-a-narrow-window-keeps-tables-on-their-lines](tables/undo-in-a-narrow-window-keeps-tables-on-their-lines.toml) | – | 5 | #140, fuzz seed 23 |
 | [a-rewritten-fold-marker-opens-the-callout](callouts/a-rewritten-fold-marker-opens-the-callout.toml) | B-CALL-4, P-VIEW-2 | 6 | f165f92 |
 | [callout-backgrounds-are-right-from-the-first-frame](callouts/callout-backgrounds-are-right-from-the-first-frame.toml) | – | 6 | 8df19a7 |
 | [callout-backgrounds-follow-a-new-width](callouts/callout-backgrounds-follow-a-new-width.toml) | – | 6 | 870f6e8 |
 | [folding-a-callout-keeps-the-view](callouts/folding-a-callout-keeps-the-view.toml) | B-CALL-4, P-VIEW-1 | 6 | 49e8aed |
 | [undo-in-a-narrow-window-keeps-callouts-on-their-lines](callouts/undo-in-a-narrow-window-keeps-callouts-on-their-lines.toml) | – | 6 | #140, fuzz seeds 34, 23 |
 | [undoing-an-edit-made-during-a-drag-keeps-callouts-on-their-lines](callouts/undoing-an-edit-made-during-a-drag-keeps-callouts-on-their-lines.toml) | – | 6 | #140, fuzz seed 1 |
+| [editing-after-scrolling-keeps-callouts-on-their-lines](scroll/editing-after-scrolling-keeps-callouts-on-their-lines.toml) | – | 6 | #140, fuzz seed 60 |
 | [a-blank-line-ends-a-formula-block](math/a-blank-line-ends-a-formula-block.toml) | B-MATH-3 | 7 | 0e65772 |
 | [a-drawn-formula-stays-whole-in-a-wrapping-cell](math/a-drawn-formula-stays-whole-in-a-wrapping-cell.toml) | B-TAB-5 | 7 | 31217ac |
 | [a-formula-wider-than-its-column-is-shown-as-source](math/a-formula-wider-than-its-column-is-shown-as-source.toml) | B-TAB-6 | 7 | fa19b0b |

@@ -1,0 +1,53 @@
+id = "undo-in-a-narrow-window-keeps-tables-on-their-lines"
+spec = []
+source = "#140, fuzz seed 23"
+from_stage = 5
+size = "1000x700"
+# The table twin of the callout scenario with the same trigger: edits, then a
+# resize to 650x513, then undo and redo.
+note = "> [!warning] An open callout\n> body\n> - with a list"
+
+[[step]]
+type = "é"
+
+[[step]]
+paste = "|| \n-|-\n[[e#a|b]]\n|"
+
+[[step]]
+key = "shift-home"
+
+[[step]]
+key = "ctrl-v"
+
+[[step]]
+click = { line = 8, col = 15 }
+
+[[step]]
+type = " "
+
+[[step]]
+click = { line = 2, col = 9 }
+
+[[step]]
+resize = "650x513"
+
+[[step]]
+undo = {}
+
+[[step]]
+undo = {}
+
+[[step]]
+undo = {}
+
+[[step]]
+redo = {}
+
+[[step]]
+redo = {}
+
+[[step]]
+redo = {}
+
+[[expect]]
+every_frame_consistent = true
