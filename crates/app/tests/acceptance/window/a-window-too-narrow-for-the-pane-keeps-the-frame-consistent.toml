@@ -1,0 +1,29 @@
+id = "a-window-too-narrow-for-the-pane-keeps-the-frame-consistent"
+spec = []
+source = "#140, fuzz seed 88; #142 entry item"
+from_stage = 2
+size = "1000x700"
+# At 527 px the two sidebars leave the editor pane 0 px (#187). Typing then
+# must still leave every frame whole: no callout band away from its lines.
+note = '''
+A paragraph with **bold**, *italic*, `code` and a [[Note]] link. It is long enough to wrap onto a second row in a narrow window.
+
+> [!warning] An open callout
+> body
+> - with a list
+'''
+
+[[step]]
+resize = "527x886"
+
+[[step]]
+type = "é"
+
+[[step]]
+key = "home"
+
+[[step]]
+type = ">"
+
+[[expect]]
+every_frame_consistent = true
