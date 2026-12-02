@@ -306,6 +306,7 @@ As in CommonMark and GFM: emphasis and strong emphasis (`*`, `_`), strikethrough
 | E-5 | **Keys in a table cell, as in Obsidian:** **Enter** moves to the same column in the next row, and adds an empty row below the last one. **Shift+Enter** inserts `<br>` in the cell. **Tab** moves to the next cell, from the last column to the first cell of the next row, and adds an empty row after the last cell. **Shift+Tab** moves to the previous cell and stops at the first. A `<br>` or `\|` is one caret step and is deleted whole. |
 | E-6 | **Typed or pasted text goes into the note as it is**, at the caret or in place of the selection, with the caret right after it. The only exceptions are the rewrites this spec names: the line break that makes a virtual line real (V-4), the closer inserted on Enter (P-OPEN-1a), and text in a table cell (E-7). **Not met yet:** in a table cell with no space before its closing pipe, a typed space lands in the wrong place (#212); and after a typed pipe that makes the line a table row, the caret is in front of the pipe (#214). |
 | E-7 | **Text typed or pasted into a table cell stays in that cell:** a pipe is written escaped, as backslash and pipe (B-TAB-2); a line break as `<br>`; a tab character as a space. |
+| E-8 | **An edit ends a selection drag**: when the text changes while a selection is being drawn with the mouse, the drag ends there. Later moves do not change the selection, and the release does nothing. Controls follow the same rule (C-12). |
 
 ### 10.1 Virtual empty lines
 
