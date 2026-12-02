@@ -3,7 +3,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::links::{link_targets, link_targets_from_file};
+use crate::links::link_targets_from_file;
 use crate::note::{Note, relative_id, relative_path_id};
 use crate::note_name::{file_name, first_free, split_md};
 
@@ -24,7 +24,10 @@ pub struct Vault {
     /// [`Vault::backlinks`], built on first use and dropped when notes or
     /// their links change, so asking per frame costs a read.
     backlink_index: OnceCell<HashMap<String, Vec<String>>>,
+    saves: writes::Saves,
 }
+
+mod writes;
 
 impl Vault {
     pub fn open(root: impl Into<PathBuf>) -> std::io::Result<Self> {
@@ -40,6 +43,7 @@ impl Vault {
             wikilinks,
             title_index: OnceCell::new(),
             backlink_index: OnceCell::new(),
+            saves: Default::default(),
         })
     }
 
@@ -52,6 +56,7 @@ impl Vault {
             wikilinks: HashMap::new(),
             title_index: OnceCell::new(),
             backlink_index: OnceCell::new(),
+            saves: Default::default(),
         }
     }
 
@@ -102,20 +107,10 @@ impl Vault {
     /// The note's current text, read from disk. The caller owns the only
     /// in-memory copy.
     pub fn read_note(&self, id: &str) -> std::io::Result<String> {
-        self.notes
-            .get(id)
-            .ok_or_else(|| not_found(id))?
-            .read_content()
-    }
-
-    /// Writes `text` to the note's file and refreshes its cached wikilinks
-    /// from it. Takes a borrow so the editor's text is never copied to save.
-    pub fn save_note(&mut self, id: &str, text: &str) -> std::io::Result<()> {
-        self.backlink_index.take();
         let note = self.notes.get(id).ok_or_else(|| not_found(id))?;
-        note.save(text)?;
-        self.wikilinks.insert(id.to_string(), link_targets(text));
-        Ok(())
+        // A pending save would otherwise leave the old text on disk.
+        self.saves.wait_path(&note.path);
+        note.read_content()
     }
 
     /// Renames a note's underlying file (keeping it in the same folder) and returns its new id.
@@ -266,6 +261,7 @@ impl Vault {
 
     /// Forgets what was derived from the set of notes; call before changing it.
     fn notes_changed(&mut self) {
+        self.saves.wait_idle();
         self.title_index.take();
         self.backlink_index.take();
     }
@@ -635,19 +631,6 @@ mod tests {
     }
 
     #[test]
-    fn save_note_persists_to_disk() {
-        let dir = temp_vault();
-        std::fs::write(dir.path().join("Note.md"), "old content").unwrap();
-        let mut vault = Vault::open(dir.path()).unwrap();
-
-        vault.save_note("Note", "new content").unwrap();
-
-        assert_eq!(vault.read_note("Note").unwrap(), "new content");
-        let on_disk = std::fs::read_to_string(dir.path().join("Note.md")).unwrap();
-        assert_eq!(on_disk, "new content");
-    }
-
-    #[test]
     fn rename_note_moves_file_and_updates_id() {
         let dir = temp_vault();
         std::fs::write(dir.path().join("Old Name.md"), "content").unwrap();
@@ -826,20 +809,6 @@ mod tests {
         let vault = Vault::empty(temp_vault().path());
         let err = vault.read_note("Nope").unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
-    }
-
-    #[test]
-    fn save_note_refreshes_the_cached_links_from_the_given_text() {
-        let dir = temp_vault();
-        std::fs::write(dir.path().join("A.md"), "no links").unwrap();
-        std::fs::write(dir.path().join("B.md"), "b").unwrap();
-        let mut vault = Vault::open(dir.path()).unwrap();
-        assert!(!vault.backlinks().contains_key("B"));
-
-        vault.save_note("A", "now links to [[B]]").unwrap();
-        assert_eq!(vault.backlinks().get("B"), Some(&vec!["A".to_string()]));
-        vault.save_note("A", "link removed").unwrap();
-        assert!(!vault.backlinks().contains_key("B"));
     }
 
     #[test]

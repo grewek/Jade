@@ -53,6 +53,11 @@ impl Note {
     pub fn save(&self, text: &str) -> std::io::Result<()> {
         save_atomically(&self.path, text, || Ok(()))
     }
+
+    /// [`Self::save`] for a path alone, for the writer thread, which holds no `Note`.
+    pub fn save_path(path: &Path, text: &str) -> std::io::Result<()> {
+        save_atomically(path, text, || Ok(()))
+    }
 }
 
 /// A note with several hard links is saved whole too, but the rename breaks
@@ -60,7 +65,7 @@ impl Note {
 ///
 /// `before_rename` runs after the temporary file is complete and before it
 /// replaces the note; tests use it to simulate an interruption there.
-fn save_atomically(
+pub(crate) fn save_atomically(
     path: &Path,
     text: &str,
     before_rename: impl FnOnce() -> std::io::Result<()>,
