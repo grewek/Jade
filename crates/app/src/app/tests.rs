@@ -3446,8 +3446,10 @@ fn the_pointer_shows_over_followable_links_only(cx: &mut TestAppContext) {
             window.render_frame(cx);
             let origin = window.find("editor").bounds().origin;
             let y = window.line_height() * line as f32 + px(1.);
-            let mut modifiers = gpui_kit::Modifiers::default();
-            modifiers.control = secondary;
+            let modifiers = gpui_kit::Modifiers {
+                control: secondary,
+                ..Default::default()
+            };
             window.dispatch_event(
                 PlatformInput::MouseMove(MouseMoveEvent {
                     position: origin + point(px(1.), y),

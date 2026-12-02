@@ -49,9 +49,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      # Production targets only (libs and bins): the rules are for shipped
-      # code, not tests or criterion benches.
-      - run: cargo clippy -p jade-core -p jade-debug-protocol -p jade-debug-cli --lib --bins -- -D warnings
+      # Tests and benches too: warnings in them piled up unseen (#217).
+      - run: cargo clippy -p jade-core -p jade-debug-protocol -p jade-debug-cli --all-targets -- -D warnings
 
   test:
     runs-on: ubuntu-26.04
@@ -84,7 +83,9 @@ jobs:
             libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libvulkan-dev mesa-vulkan-drivers
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked -p jade-app
-      - run: cargo clippy -p jade-app --lib --bins -- -D warnings
+      - run: cargo clippy -p jade-app --all-targets -- -D warnings
+      # The feature-gated code (socket, benches) has its own tests and imports.
+      - run: cargo clippy -p jade-app --all-targets --features debug-socket,bench-support -- -D warnings
       - run: cargo test -p jade-app -- --test-threads=1 --skip acceptance
       # Its own step, with the output: every scenario's result is in the log.
       - name: Acceptance catalog

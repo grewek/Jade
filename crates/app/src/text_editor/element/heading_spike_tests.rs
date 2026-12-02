@@ -28,13 +28,13 @@ fn mono(cx: &mut TestAppContext) -> (gpui_kit::AnyWindowHandle, Font) {
             .clone()
     });
     let font = cx
-        .update_window(window.into(), |_, window, _| {
+        .update_window(window, |_, window, _| {
             let mut f = window.text_style().font();
             f.family = family;
             f
         })
         .unwrap();
-    (window.into(), font)
+    (window, font)
 }
 
 fn run(font: &Font, len: usize, bold: bool) -> TextRun {

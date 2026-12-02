@@ -270,7 +270,7 @@ fn float_blocks_stay_as_a_fresh_scan_finds_them_across_random_edits() {
     ];
     for step in 0..600 {
         let start = (next() as usize) % (text.len() + 1);
-        let delete_len = (next() as usize) % (text.len() - start).min(12).max(1);
+        let delete_len = (next() as usize) % (text.len() - start).clamp(1, 12);
         let fragment = fragments[(next() as usize) % fragments.len()];
         let (new_text, edit) = apply_edit(&text, start, start + delete_len, fragment);
         cache.record_edit(&new_text, edit);

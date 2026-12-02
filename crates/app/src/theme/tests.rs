@@ -732,12 +732,12 @@ mod engine_setup {
         let mut map = std::collections::BTreeMap::new();
         let mut current: Option<String> = None;
         for line in text.lines().skip(1) {
-            if let Some(rest) = line.strip_prefix("    ").filter(|r| !r.starts_with(' ')) {
-                if let Some((name, value)) = rest.split_once(": ") {
-                    current = Some(name.to_owned());
-                    map.insert(name.to_owned(), value.to_owned());
-                    continue;
-                }
+            if let Some(rest) = line.strip_prefix("    ").filter(|r| !r.starts_with(' '))
+                && let Some((name, value)) = rest.split_once(": ")
+            {
+                current = Some(name.to_owned());
+                map.insert(name.to_owned(), value.to_owned());
+                continue;
             }
             if let Some(name) = &current {
                 map.entry(name.clone())

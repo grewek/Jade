@@ -2,6 +2,8 @@
 //! test can decide (#130 §10). They live in `jade-core` because it builds
 //! without GPUI's system libraries.
 
+#![allow(clippy::unwrap_used)] // clippy.toml's test exemption covers `#[test]` fns only
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

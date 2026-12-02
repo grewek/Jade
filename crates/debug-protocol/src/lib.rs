@@ -3,6 +3,9 @@
 //! same `req` id and pushes [`Message::Event`]s to subscribed clients. No GPUI
 //! dependency, so the app, test harness and CLI clients share these types.
 
+// Test functions are long scripts; the rule stays for shipped code.
+#![cfg_attr(test, allow(clippy::too_many_lines))]
+
 pub mod base64;
 mod syntax;
 

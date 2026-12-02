@@ -8,14 +8,14 @@ use std::path::PathBuf;
 
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext, Entity, Focusable, KeyBinding, TestAppContext, Window,
-    WindowOptions, point, px,
+    AnyWindowHandle, App, AppContext, Entity, Focusable, TestAppContext, Window, WindowOptions,
+    point, px,
 };
 
 pub use crate::test_alloc::{AllocSnapshot, CountingAllocator, reset, snapshot};
 
 use crate::JadeApp;
-use crate::text_editor::{BackTab, Editor, InsertTab};
+use crate::text_editor::Editor;
 
 /// The one note the vault holds.
 const NOTE: &str = "Big";

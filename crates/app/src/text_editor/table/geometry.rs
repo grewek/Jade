@@ -452,7 +452,8 @@ mod tests {
     fn missing_cells_are_empty_lines_at_the_end_of_the_row() {
         let line = "| a |";
         let cells = layout_row(line, &[3, 3]);
-        assert_eq!(cells[1].lines, [line.len()..line.len()]);
+        assert_eq!(cells[1].lines.len(), 1);
+        assert_eq!(cells[1].lines[0], line.len()..line.len());
     }
 
     #[test]
@@ -496,10 +497,7 @@ mod tests {
         // Edited, the break still ends the line and the tag is still not shown;
         // the caret is before it at the end of a line, after it at the next start.
         let edited = layout_row_editing(line, &[40], Some(0));
-        assert_eq!(
-            edited[0].lines,
-            cells[0].lines.iter().map(|r| r.clone()).collect::<Vec<_>>()
-        );
+        assert_eq!(edited[0].lines, cells[0].lines);
         assert_eq!(row_line_count_in(line, &[40], Some(0), &NO_MACROS), 4);
         let tag = line.find("<br>").unwrap();
         assert_eq!(caret_at(line, &[40], 0, tag).0, 0);
