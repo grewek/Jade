@@ -1,5 +1,5 @@
 id = "undoing-an-edit-made-during-a-drag-keeps-callouts-on-their-lines"
-spec = []
+spec = ["E-8"]
 source = "#140, fuzz seed 1"
 from_stage = 6
 size = "1000x700"
