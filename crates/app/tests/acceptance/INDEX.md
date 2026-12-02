@@ -30,6 +30,8 @@ Generated from the scenario files; do not edit. After changing one, run
 | [callout-backgrounds-are-right-from-the-first-frame](callouts/callout-backgrounds-are-right-from-the-first-frame.toml) | – | 6 | 8df19a7 |
 | [callout-backgrounds-follow-a-new-width](callouts/callout-backgrounds-follow-a-new-width.toml) | – | 6 | 870f6e8 |
 | [folding-a-callout-keeps-the-view](callouts/folding-a-callout-keeps-the-view.toml) | B-CALL-4, P-VIEW-1 | 6 | 49e8aed |
+| [undo-in-a-narrow-window-keeps-callouts-on-their-lines](callouts/undo-in-a-narrow-window-keeps-callouts-on-their-lines.toml) | – | 6 | #140, fuzz seeds 34, 23 |
+| [undoing-an-edit-made-during-a-drag-keeps-callouts-on-their-lines](callouts/undoing-an-edit-made-during-a-drag-keeps-callouts-on-their-lines.toml) | – | 6 | #140, fuzz seed 1 |
 | [a-blank-line-ends-a-formula-block](math/a-blank-line-ends-a-formula-block.toml) | B-MATH-3 | 7 | 0e65772 |
 | [a-drawn-formula-stays-whole-in-a-wrapping-cell](math/a-drawn-formula-stays-whole-in-a-wrapping-cell.toml) | B-TAB-5 | 7 | 31217ac |
 | [a-formula-wider-than-its-column-is-shown-as-source](math/a-formula-wider-than-its-column-is-shown-as-source.toml) | B-TAB-6 | 7 | fa19b0b |
