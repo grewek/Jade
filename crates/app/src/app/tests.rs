@@ -12,11 +12,11 @@ use gpui_kit::{
 use std::path::PathBuf;
 use tempfile::{TempDir, tempdir};
 
-fn temp_vault() -> TempDir {
+pub(super) fn temp_vault() -> TempDir {
     tempdir().unwrap()
 }
 
-fn open_app(cx: &mut TestAppContext, vault_path: PathBuf) -> (AnyWindowHandle, Entity<JadeApp>) {
+pub(super) fn open_app(cx: &mut TestAppContext, p: PathBuf) -> (AnyWindowHandle, Entity<JadeApp>) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         ThemeEngine::install(None, cx);
@@ -33,7 +33,7 @@ fn open_app(cx: &mut TestAppContext, vault_path: PathBuf) -> (AnyWindowHandle, E
         cx.bind_keys(crate::text_editor::key_bindings());
         super::bind_open_command_palette(cx);
         gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
-            cx.new(|cx| JadeApp::new(vault_path.clone(), window, cx))
+            cx.new(|cx| JadeApp::new(p.clone(), window, cx))
         })
         .expect("open test window")
     })
@@ -3185,7 +3185,7 @@ fn click_frame(cx: &mut TestAppContext, window: AnyWindowHandle, id: &'static st
     .unwrap();
 }
 
-fn three_note_vault() -> TempDir {
+pub(super) fn three_note_vault() -> TempDir {
     let dir = temp_vault();
     for name in ["A", "B", "C"] {
         std::fs::write(dir.path().join(format!("{name}.md")), name).unwrap();

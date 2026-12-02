@@ -13,7 +13,18 @@ pub(crate) struct Tab {
     pub(super) editor: Entity<Editor>,
     /// Set by the editor's `Changed` event, cleared when the autosave writes it.
     pub(super) dirty: bool,
+    /// The user was told that saving this note fails; reset by a save that works.
+    pub(super) save_failed: bool,
     pub(super) _subscription: Subscription,
+}
+
+/// How often a failed save tells the user.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Notice {
+    /// Once per run of failures: for the autosave, which fails on every edit.
+    OncePerRun,
+    /// Every time: for an action the failure refuses, which must say why.
+    Always,
 }
 
 /// The open notes, at most one tab per note, and which one is shown. The list
@@ -177,6 +188,7 @@ impl JadeApp {
             note_id: id.to_string(),
             editor,
             dirty: false,
+            save_failed: false,
             _subscription: subscription,
         })
     }
@@ -271,7 +283,10 @@ impl JadeApp {
         // Save the outgoing note ourselves before replacing its editor: an
         // `EditorEvent::Changed` from the last keystroke could still be queued, and
         // without this, switching notes right after typing would drop it.
-        self.persist_tab(active, cx);
+        // A note whose save failed stays open: replacing it would drop its text.
+        if self.persist_tab(active, Notice::Always, cx).is_err() {
+            return;
+        }
         let Some(tab) = self.new_tab(&id, window, cx) else {
             return;
         };
@@ -311,7 +326,10 @@ impl JadeApp {
         if ix >= self.tabs.len() {
             return;
         }
-        self.persist_tab(ix, cx);
+        // Interim (#237): a failed save keeps the tab open, so nothing is dropped.
+        if self.persist_tab(ix, Notice::Always, cx).is_err() {
+            return;
+        }
         let was_active = self.tabs.active_index() == Some(ix);
         self.tabs.remove(ix);
         if was_active {
@@ -321,23 +339,58 @@ impl JadeApp {
     }
 
     /// Writes the tab's text to the note's file straight from the buffer (no
-    /// copy) and refreshes the note's cached links.
-    pub(super) fn persist_tab(&mut self, ix: usize, cx: &App) {
+    /// copy) and refreshes the note's cached links. A failed save leaves the
+    /// tab `dirty` (the next autosave tries again) and tells the user, as often
+    /// as `notice` says.
+    pub(super) fn persist_tab(
+        &mut self,
+        ix: usize,
+        notice: Notice,
+        cx: &mut Context<Self>,
+    ) -> std::io::Result<()> {
         let tab = &mut self.tabs[ix];
         let text = debug_server::faults::saved(tab.editor.read(cx).buffer().text());
-        let _ = self.vault.save_note(&tab.note_id, &text);
-        tab.dirty = false;
-        self.search.mark_stale();
-        self.content_generation += 1;
+        let saved = match debug_server::faults::save_error() {
+            Some(error) => Err(error),
+            None => self.vault.save_note(&tab.note_id, &text),
+        };
+        match saved {
+            Ok(()) => {
+                tab.dirty = false;
+                tab.save_failed = false;
+                self.search.mark_stale();
+                self.content_generation += 1;
+                Ok(())
+            }
+            Err(error) => {
+                tab.dirty = true;
+                let told = std::mem::replace(&mut tab.save_failed, true);
+                if notice == Notice::Always || !told {
+                    let title = self
+                        .vault
+                        .note(&tab.note_id)
+                        .map_or_else(|| tab.note_id.clone(), |note| note.title.clone());
+                    Self::tell_save_failed(title, error.to_string(), cx);
+                }
+                Err(error)
+            }
+        }
     }
 
-    /// Saves every open note: before vault operations that change note ids, and
-    /// at quit. Unlike the autosave this does not rely on `dirty`, which is set
-    /// by an event that can still be queued.
-    pub(super) fn persist_all_tabs(&mut self, cx: &App) {
+    /// Saves every open note, all of them even when one fails: before vault
+    /// operations that change note ids, and at quit. Unlike the autosave this
+    /// does not rely on `dirty`, which is set by an event that can still be
+    /// queued. `Err` when any save failed.
+    pub(super) fn persist_all_tabs(
+        &mut self,
+        notice: Notice,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ()> {
+        let mut failed = false;
         for ix in 0..self.tabs.len() {
-            self.persist_tab(ix, cx);
+            failed |= self.persist_tab(ix, notice, cx).is_err();
         }
+        if failed { Err(()) } else { Ok(()) }
     }
 
     pub(super) fn note_changed(&mut self, editor: EntityId, cx: &mut Context<Self>) {
@@ -400,7 +453,7 @@ impl JadeApp {
         self.tabs.set_autosave(None);
         for ix in 0..self.tabs.len() {
             if self.tabs[ix].dirty {
-                self.persist_tab(ix, cx);
+                let _ = self.persist_tab(ix, Notice::OncePerRun, cx);
             }
         }
         cx.notify();

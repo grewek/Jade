@@ -45,7 +45,10 @@ impl JadeApp {
         // Save first: renaming moves the note to a new id, so a save keyed on
         // its *old* id (which the editors' edits are still relative to) has to
         // happen before that, not after.
-        self.persist_all_tabs(cx);
+        // A failed save refuses the rename: it would go on from disk.
+        if self.persist_all_tabs(Notice::Always, cx).is_err() {
+            return;
+        }
 
         // Every link to the note, in every note, is rewritten to its new name.
         let Ok(renamed) = self.vault.rename_note_updating_links(id, new_title) else {
@@ -87,7 +90,9 @@ impl JadeApp {
         cx: &mut Context<Self>,
     ) {
         // Save the open notes first (same reasoning as `rename_note`).
-        self.persist_all_tabs(cx);
+        if self.persist_all_tabs(Notice::Always, cx).is_err() {
+            return;
+        }
 
         // Links into the folder, from every note, follow its new name.
         let Ok(renamed) = self.vault.rename_folder_updating_links(id, new_name) else {

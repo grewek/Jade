@@ -28,6 +28,10 @@ pub(crate) mod faults {
         Cow::Borrowed(text)
     }
 
+    pub(crate) fn save_error() -> Option<std::io::Error> {
+        None
+    }
+
     pub(crate) fn keeps_char(_cursor: usize, _text: &str) -> bool {
         false
     }
