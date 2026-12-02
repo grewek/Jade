@@ -61,25 +61,26 @@ Until the switch, the old path receives fixes for crashes and data loss only (`C
 
 ## GPUI and UI gotchas
 
-- Reused `ElementId`s across panels break click dispatch: namespace them per site (`"folder-{id}"`, `"search-result-{id}"`, `"backlink-{id}"`).
-- Raw `window.on_mouse_event` listeners are not hitbox-aware: Down and Move must bail on `window.has_active_dialog(cx)`.
-- Dialog Enter dispatches to `.on_ok(...)`; give it the same logic as the footer button. `AlertDialog` wires it already.
-- Command palette: a global `KeyBinding` plus `cx.on_action` (an element's `.on_action` only sees the focused path); `CommandState` must be focused explicitly.
-- Tab uses the `InsertTab` action in the `"TextEditor"` key context; test windows must register the binding.
-- Icons need `.with_assets(gpui_kit::assets::Assets)`. Indent tree rows with `.ml(...)`, not padding.
-- Updating another entity from a dialog callback: `entity.update(cx, |s, cx| s.method(window, cx))`, not `update_in`.
+Guards: `gotcha_tests.rs` (traps of GPUI itself) and the `app/tests.rs` tests named below.
+
+- An element's global id is the path of its `ElementId`s; plain divs add nothing. The same id under two id-less parents loses the click (`the_same_element_id_in_two_panels_loses_the_click`): namespace ids per site (`"folder-{id}"`, `"search-result-{id}"`, `"backlink-{id}"`).
+- Raw `window.on_mouse_event` listeners are not hitbox-aware: Down and Move must bail on `window.has_active_dialog(cx)` (`a_press_while_a_dialog_is_open_does_not_reach_the_editor`).
+- Dialog Enter dispatches to `.on_ok(...)`, not to the footer button: give it the same logic (`pressing_enter_in_the_rename_dialog_confirms_it`). `AlertDialog` wires it already.
+- Command palette: a global `KeyBinding` plus `cx.on_action` (an element's `.on_action` only sees the focused path; `ctrl_p_works_regardless_of_current_focus`). `Command` never focuses itself: call `CommandState::focus` (`confirming_open_settings_closes_the_palette_and_opens_settings`).
+- A `None`-context `KeyBinding` fires only with a focused element, and a div takes focus only with `.track_focus()` (`a_none_context_binding_needs_a_focused_element`).
+- Tab uses the `InsertTab` action in the `"TextEditor"` key context, bound after `gpui_kit::init` so it out-ranks the global focus-next binding. Windows without `key_bindings()` insert nothing (`tab_inserts_nothing_in_a_window_without_the_editor_bindings`).
+- Icons come from `JadeAssets` (`.with_assets(..)` in `app/mod.rs`): Jade's extra Lucide icons in front of `gpui_kit::assets::Assets`.
 - Wayland window icon: GPUI's `WindowOptions.icon` is X11-only, so on Wayland the icon comes from the `app_id` (`APP_ID` = `jade`) matching `packaging/jade.desktop`.
 
 ## Headless UI tests
 
 `cargo test -p jade-app -- --test-threads=1`.
 
-- Clickable or findable elements need `.test_support()` plus `.id(...)`.
-- Overlays open asynchronously: `cx.run_until_parked()` between separate `cx.update_window(...)` calls.
-- Import gpui-kit items explicitly (a glob shadows `#[test]`).
-- A `None`-context `KeyBinding` needs a focused element; clicking a div without `.track_focus()` does not focus.
-- `window.dispatch_keystroke` adds simulated text input for Enter, Tab and Space, so an Enter through it inserts twice; the real Linux platform sends a bare key-down. Send Enter via `window.dispatch_event(PlatformInput::KeyDown(..))` when measuring it.
-- `test_alloc.rs`: `reset()` rebases `peak` but must never zero `current`.
+- Clickable or findable elements need `.test_support()` (`TestSupportExt`) plus `.id(...)`; `window.find` panics on a missing id.
+- Dialogs, dropdowns, searches and socket replies settle asynchronously: `cx.run_until_parked()` between separate `cx.update_window(...)` calls (`alert_dialogs_are_driven_with_enter_and_escape` fails without it).
+- Import gpui-kit items explicitly: with `test-support`, `use gpui_kit::*` brings a `test` macro that shadows `#[test]` and hits the recursion limit.
+- `window.press` sends a bare key; `window.dispatch_keystroke` adds simulated text for Enter, Tab and Space, so an Enter through it inserts twice, unlike the real Linux platform (`dispatch_keystroke_adds_text_for_enter_and_a_bare_key_down_does_not`). Send Enter via `window.dispatch_event(PlatformInput::KeyDown(..))` when measuring it.
+- `test_alloc.rs`: `reset()` rebases `peak` but must never zero `current` (`reset_rebases_the_peak_but_keeps_the_live_bytes`).
 - Shared helpers: `text_editor/test_support.rs` (seeded `Rng`, `apply_edit`, `random_edit`); `bench_api::Toggle` is the insert-then-undo edit every bench loop alternates. A fuzz test that finds a panic in core code is a real bug.
 
 ## Verifying performance and memory
