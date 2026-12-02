@@ -363,6 +363,30 @@ impl JadeApp {
         });
     }
 
+    /// Tells the user that saving `title` failed. There is no window at the
+    /// call site (an autosave runs from a timer), so the dialog opens from a
+    /// task, in the window that is there.
+    pub(super) fn tell_save_failed(title: String, error: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |_, cx| {
+            cx.update(|cx| {
+                let Some(window) = cx.windows().into_iter().next() else {
+                    return;
+                };
+                let _ = window.update(cx, |_, window, cx| {
+                    window.open_alert_dialog(cx, move |alert, _window, _cx| {
+                        alert
+                            .title(format!("Could not save \"{title}\""))
+                            .description(format!(
+                                "{error}. The text stays open in the editor and is saved \
+                                 again with your next change."
+                            ))
+                    });
+                });
+            })
+        })
+        .detach();
+    }
+
     pub(super) fn open_delete_dialog(
         id: String,
         title: String,

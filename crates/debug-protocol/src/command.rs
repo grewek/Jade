@@ -69,6 +69,8 @@ pub enum Fault {
     SaveAltered,
     /// A save writes the text from before the last edit.
     SaveStale,
+    /// Every save fails, as on a folder that cannot be written to.
+    SaveFails,
     /// The `down` key takes the focus away.
     LoseFocus,
     /// The invariants query finds a problem.

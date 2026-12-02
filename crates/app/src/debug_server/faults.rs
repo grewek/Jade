@@ -26,10 +26,18 @@ static STATE: Mutex<State> = Mutex::new(State {
     before_last_edit: None,
 });
 
-pub(super) fn arm(fault: Fault) {
+pub(crate) fn arm(fault: Fault) {
     if let Ok(mut state) = STATE.lock() {
         state.armed = Some(fault);
         state.before_last_edit = None;
+    }
+}
+
+/// Takes the fault away again, for tests that arm one in the process.
+#[cfg(test)]
+pub(crate) fn disarm() {
+    if let Ok(mut state) = STATE.lock() {
+        state.armed = None;
     }
 }
 
@@ -123,6 +131,11 @@ pub(crate) fn saved(text: &str) -> Cow<'_, str> {
         (Some(Fault::SaveStale), Some(before)) => before.clone().into(),
         _ => text.into(),
     }
+}
+
+/// Whether a save is to fail, with the error such a save would give.
+pub(crate) fn save_error() -> Option<std::io::Error> {
+    is(Fault::SaveFails).then(|| std::io::Error::other("injected fault: save fails"))
 }
 
 /// Whether backspace is to leave `text` alone with the caret at `cursor`. The

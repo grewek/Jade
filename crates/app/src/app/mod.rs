@@ -181,7 +181,8 @@ impl JadeApp {
             tabs: Tabs::new(),
             // Debounced saves can still be pending at quit.
             _quit_subscription: cx.on_app_quit(|this, cx| {
-                this.persist_all_tabs(cx);
+                // A failed save cannot be answered here yet (#237).
+                let _ = this.persist_all_tabs(cx);
                 async {}
             }),
             error,
@@ -566,5 +567,7 @@ fn bind_open_command_palette(cx: &mut App) {
 // enabled, that glob also re-exports GPUI's `test` attribute macro, which then
 // shadows the plain `#[test]` its own expansion relies on and recurses forever.
 
+#[cfg(test)]
+mod save_failure_tests;
 #[cfg(test)]
 mod tests;
