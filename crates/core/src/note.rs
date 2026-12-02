@@ -66,7 +66,8 @@ fn save_atomically(
     before_rename: impl FnOnce() -> std::io::Result<()>,
 ) -> std::io::Result<()> {
     use std::io::Write;
-    // Renaming over a symlink would replace the link itself.
+    // Renaming over a symlink would replace the link itself. A dangling link
+    // is not resolved and gets replaced by a regular file.
     let target = match std::fs::canonicalize(path) {
         Ok(resolved) => resolved,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => path.to_path_buf(),
@@ -85,10 +86,11 @@ fn save_atomically(
 
     let result = (|| {
         let mut file = std::fs::File::create(&tmp)?;
-        file.write_all(text.as_bytes())?;
+        // Before the first byte: a private note's text is never readable by others.
         if let Ok(meta) = std::fs::metadata(&target) {
             file.set_permissions(meta.permissions())?;
         }
+        file.write_all(text.as_bytes())?;
         // Without the flush, a power loss after the rename can leave an empty note.
         file.sync_all()?;
         drop(file);
