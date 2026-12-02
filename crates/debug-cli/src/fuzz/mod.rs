@@ -162,7 +162,7 @@ fn shorten(
     // What came after the finding played no part in it.
     let ran = run::run(bin, seed, &script, how, &mut findings::Findings::default())?;
     script.steps.truncate(ran.taken);
-    shrink::shrink(script, |trial| {
+    shrink::shrink(script, sought.can_be_expected(), |trial| {
         let mut seen = findings::Findings::default();
         run::run(bin, seed, trial, how, &mut seen)?;
         Ok(seen.has(sought))

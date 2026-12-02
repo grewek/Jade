@@ -80,6 +80,13 @@ pub(super) struct Target {
     signature: String,
 }
 
+impl Target {
+    /// Whether the catalog has an expectation for the finding.
+    pub(super) fn can_be_expected(&self) -> bool {
+        super::scenario::can_expect(self.kind, &self.signature).is_ok()
+    }
+}
+
 impl Finding {
     pub(super) fn target(&self) -> Target {
         Target {
