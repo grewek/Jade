@@ -113,6 +113,27 @@ fn a_failed_autosave_keeps_the_tab_dirty_tells_once_and_retries(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
+fn a_refused_action_says_why_even_after_the_autosave_has_told(cx: &mut TestAppContext) {
+    let dir = three_note_vault();
+    let (window, app) = open_app(cx, dir.path().to_path_buf());
+    open(cx, window, "A");
+    let _fault = SavesFail::arm();
+    type_into_open_note(cx, window, &app, "x");
+    autosave(cx);
+    assert!(dialog_open(cx, window));
+    close_dialog(cx, window);
+
+    cx.update_window(window, |_, window, cx| {
+        app.update(cx, |app, cx| app.close_tab(0, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    assert_eq!(cx.update(|cx| app.read(cx).tabs.len()), 1);
+    assert!(dialog_open(cx, window), "the refused close is explained");
+}
+
+#[gpui_kit::test]
 fn a_tab_whose_save_fails_stays_open_when_closed(cx: &mut TestAppContext) {
     let dir = three_note_vault();
     let (window, app) = open_app(cx, dir.path().to_path_buf());

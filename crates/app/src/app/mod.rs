@@ -182,7 +182,7 @@ impl JadeApp {
             // Debounced saves can still be pending at quit.
             _quit_subscription: cx.on_app_quit(|this, cx| {
                 // A failed save cannot be answered here yet (#237).
-                let _ = this.persist_all_tabs(cx);
+                let _ = this.persist_all_tabs(Notice::OncePerRun, cx);
                 async {}
             }),
             error,

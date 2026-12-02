@@ -46,7 +46,7 @@ impl JadeApp {
         // its *old* id (which the editors' edits are still relative to) has to
         // happen before that, not after.
         // A failed save refuses the rename: it would go on from disk.
-        if self.persist_all_tabs(cx).is_err() {
+        if self.persist_all_tabs(Notice::Always, cx).is_err() {
             return;
         }
 
@@ -90,7 +90,7 @@ impl JadeApp {
         cx: &mut Context<Self>,
     ) {
         // Save the open notes first (same reasoning as `rename_note`).
-        if self.persist_all_tabs(cx).is_err() {
+        if self.persist_all_tabs(Notice::Always, cx).is_err() {
             return;
         }
 
