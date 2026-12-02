@@ -69,7 +69,7 @@ Guards: `gotcha_tests.rs` (traps of GPUI itself) and the `app/tests.rs` tests na
 - Command palette: a global `KeyBinding` plus `cx.on_action` (an element's `.on_action` only sees the focused path; `ctrl_p_works_regardless_of_current_focus`). `Command` never focuses itself: call `CommandState::focus` (`confirming_open_settings_closes_the_palette_and_opens_settings`).
 - A `None`-context `KeyBinding` fires only with a focused element, and a div takes focus only with `.track_focus()` (`a_none_context_binding_needs_a_focused_element`).
 - Tab uses the `InsertTab` action in the `"TextEditor"` key context, bound after `gpui_kit::init` so it out-ranks the global focus-next binding. Windows without `key_bindings()` insert nothing (`tab_inserts_nothing_in_a_window_without_the_editor_bindings`).
-- Icons come from `JadeAssets` (`.with_assets(..)` in `app/mod.rs`): Jade's extra Lucide icons in front of `gpui_kit::assets::Assets`. Indent tree rows with `.ml(...)`, not padding.
+- Icons come from `JadeAssets` (`.with_assets(..)` in `app/mod.rs`): Jade's extra Lucide icons in front of `gpui_kit::assets::Assets`.
 - Wayland window icon: GPUI's `WindowOptions.icon` is X11-only, so on Wayland the icon comes from the `app_id` (`APP_ID` = `jade`) matching `packaging/jade.desktop`.
 
 ## Headless UI tests
@@ -77,7 +77,7 @@ Guards: `gotcha_tests.rs` (traps of GPUI itself) and the `app/tests.rs` tests na
 `cargo test -p jade-app -- --test-threads=1`.
 
 - Clickable or findable elements need `.test_support()` (`TestSupportExt`) plus `.id(...)`; `window.find` panics on a missing id.
-- Dialogs, dropdowns, searches and socket replies settle asynchronously: `cx.run_until_parked()` between separate `cx.update_window(...)` calls (20 or more tests in `app/tests.rs` fail without it).
+- Dialogs, dropdowns, searches and socket replies settle asynchronously: `cx.run_until_parked()` between separate `cx.update_window(...)` calls (`alert_dialogs_are_driven_with_enter_and_escape` fails without it).
 - Import gpui-kit items explicitly: with `test-support`, `use gpui_kit::*` brings a `test` macro that shadows `#[test]` and hits the recursion limit.
 - `window.press` sends a bare key; `window.dispatch_keystroke` adds simulated text for Enter, Tab and Space, so an Enter through it inserts twice, unlike the real Linux platform (`dispatch_keystroke_adds_text_for_enter_and_a_bare_key_down_does_not`). Send Enter via `window.dispatch_event(PlatformInput::KeyDown(..))` when measuring it.
 - `test_alloc.rs`: `reset()` rebases `peak` but must never zero `current` (`reset_rebases_the_peak_but_keeps_the_live_bytes`).

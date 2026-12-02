@@ -63,13 +63,14 @@ fn dispatch_keystroke_adds_text_for_enter_and_a_bare_key_down_does_not(cx: &mut 
 
 #[gpui_kit::test]
 fn tab_inserts_nothing_in_a_window_without_the_editor_bindings(cx: &mut TestAppContext) {
+    // Key bindings are app-global: the unbound half must run first.
     let unbound = text_after(cx, false, |window, cx| window.press("tab", cx));
     assert_eq!(unbound, "hello");
     let bound = text_after(cx, true, |window, cx| window.press("tab", cx));
     assert_eq!(bound, "hello\t");
 }
 
-/// A view that counts a `None`-context action and a click on its children.
+/// Views that count a `None`-context action (`Focus`) and clicks on their children (`Panels`).
 mod views {
     use gpui_kit::test::TestWindowExt;
     use gpui_kit::{
