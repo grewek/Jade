@@ -129,6 +129,39 @@ fn acceptance_runner_composes_and_drags() {
 }
 
 #[test]
+fn acceptance_runner_presses_moves_and_releases() {
+    let outcome = run(&scenario(
+        r#"
+        [[step]]
+        press = { line = 2, col = 0 }
+        [[step]]
+        move = { line = 3, col = 0 }
+        [[step]]
+        move = { line = 4, col = 2 }
+        [[step]]
+        release = {}
+        [[step]]
+        type = "X"
+        [[expect]]
+        text = "alpha\n\nXlta\n"
+        "#,
+    ));
+    assert_eq!(outcome.failures, Vec::<String>::new());
+}
+
+#[test]
+fn acceptance_runner_refuses_a_release_without_a_press_and_a_second_press() {
+    let probe = scenario("[[expect]]\nno_overlap = true");
+    let mut session = Session::open(&probe).unwrap();
+    let place = || format::ClickAt::Text { line: 0, col: 0 };
+    assert!(session.run_step(&Step::Release {}).is_err());
+    assert!(session.run_step(&Step::Press(place())).is_ok());
+    assert!(session.run_step(&Step::Press(place())).is_err());
+    assert!(session.run_step(&Step::Release {}).is_ok());
+    assert!(session.run_step(&Step::Release {}).is_err());
+}
+
+#[test]
 fn acceptance_runner_measures_how_far_content_moved() {
     let long = |expects: &str| {
         let mut probe = scenario(&format!("[[step]]\nscroll = {{ dy = -200.0 }}\n{expects}"));
