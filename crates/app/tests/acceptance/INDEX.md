@@ -12,6 +12,7 @@ Generated from the scenario files; do not edit. After changing one, run
 | [tab-types-a-tab-character](editing/tab-types-a-tab-character.toml) | – | 2 | e1ce888 |
 | [undo-takes-back-a-typed-burst](editing/undo-takes-back-a-typed-burst.toml) | – | 2 | 9359b29 |
 | [scrolling-back-over-unmeasured-paragraphs-does-not-jump](scroll/scrolling-back-over-unmeasured-paragraphs-does-not-jump.toml) | – | 2 | 6f26122, 18233f8, 59f87bc |
+| [a-window-too-narrow-for-the-pane-keeps-the-frame-consistent](window/a-window-too-narrow-for-the-pane-keeps-the-frame-consistent.toml) | – | 2 | #140, fuzz seed 88; #142 entry item |
 | [a-list-stays-whole-with-the-caret-in-an-item](lists/a-list-stays-whole-with-the-caret-in-an-item.toml) | P-3, B-LIST-1 | 3 | c398e57 |
 | [list-gap-keeps-lines-below-in-place](lists/list-gap-keeps-lines-below-in-place.toml) | P-3, P-LP-2 | 3 | #120 |
 | [ticking-a-task-keeps-the-view](lists/ticking-a-task-keeps-the-view.toml) | – | 3 | c9d98b9 |
