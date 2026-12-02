@@ -39,6 +39,7 @@ fn open(cx: &mut TestAppContext, text: &str) -> App {
     // SAFETY: tests run single-threaded (`--test-threads=1`).
     unsafe { std::env::set_var("JADE_DEBUG_SOCKET", vault.path().join("unused.sock")) };
     let path = vault.path().to_path_buf();
+    cx.executor().allow_parking(); // the writer thread wakes the app
     let (window, app) = cx.update(|cx| {
         gpui_kit::init(cx);
         cx.bind_keys(crate::text_editor::key_bindings());
@@ -77,6 +78,8 @@ impl App {
         // As the headless loop does.
         if let Some(step) = super::clock::take_step() {
             cx.executor().advance_clock(step);
+            cx.run_until_parked();
+            self.app.update(cx, |app, cx| app.settle_saves(cx));
         }
         self.draw(cx);
         answer

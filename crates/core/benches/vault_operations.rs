@@ -73,6 +73,38 @@ fn bench_open_stress_note(c: &mut Criterion) {
     group.finish();
 }
 
+/// What the main thread pays for a save of the stress note (#238): the text
+/// copy and the wikilink rescan, not the disk, which the writer thread waits
+/// for between iterations. Budget: well under 16.66 ms.
+fn bench_request_save(c: &mut Criterion) {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../app/benches/fixtures/large_markdown_stress_test.md"
+    );
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Stress.md"), &text).unwrap();
+    let mut vault = Vault::open(dir.path()).unwrap();
+    let mut group = c.benchmark_group("Vault::request_save");
+    group.sample_size(20);
+    group.bench_function("stress_note", |b| {
+        b.iter_custom(|iterations| {
+            let mut spent = std::time::Duration::ZERO;
+            for _ in 0..iterations {
+                vault.wait_for_saves();
+                let start = std::time::Instant::now();
+                vault.request_save("Stress", text.clone(), 0).unwrap();
+                spent += start.elapsed();
+            }
+            vault.wait_for_saves();
+            spent
+        });
+    });
+    group.finish();
+}
+
 /// 200 notes is a modest-but-real vault size; `backlinks()`/`search()` are
 /// both full scans over every note, so this is where vault-wide operations
 /// would first start to show up as sluggish.
@@ -136,6 +168,7 @@ criterion_group!(
     bench_search,
     bench_search_snapshot,
     bench_open_stress_note,
+    bench_request_save,
     bench_rename
 );
 criterion_main!(benches);

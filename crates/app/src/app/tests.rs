@@ -17,6 +17,7 @@ pub(super) fn temp_vault() -> TempDir {
 }
 
 pub(super) fn open_app(cx: &mut TestAppContext, p: PathBuf) -> (AnyWindowHandle, Entity<JadeApp>) {
+    cx.executor().allow_parking(); // the writer thread wakes the app
     cx.update(|cx| {
         gpui_kit::init(cx);
         ThemeEngine::install(None, cx);
@@ -648,8 +649,7 @@ fn editing_in_the_editor_autosaves_to_disk(cx: &mut TestAppContext) {
         std::fs::read_to_string(dir.path().join("Note.md")).unwrap(),
         "old content"
     );
-    cx.executor().advance_clock(super::AUTOSAVE_DEBOUNCE);
-    cx.run_until_parked();
+    super::save_failure_tests::autosave(cx, &app);
 
     let on_disk = std::fs::read_to_string(dir.path().join("Note.md")).unwrap();
     assert_ne!(on_disk, "old content");
@@ -3601,8 +3601,7 @@ fn only_edited_tabs_are_autosaved(cx: &mut TestAppContext) {
         .unwrap()
         .modified()
         .unwrap();
-    cx.executor().advance_clock(super::AUTOSAVE_DEBOUNCE);
-    cx.run_until_parked();
+    super::save_failure_tests::autosave(cx, &app);
 
     let a = std::fs::read_to_string(dir.path().join("A.md")).unwrap();
     assert!(
