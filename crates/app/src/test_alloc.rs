@@ -151,3 +151,20 @@ pub fn snapshot() -> AllocSnapshot {
         total: TOTAL_BYTES.load(Ordering::Relaxed),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_rebases_the_peak_but_keeps_the_live_bytes() {
+        let held = vec![0u8; 1 << 20];
+        let live = snapshot().current;
+        reset();
+        let after = snapshot();
+        assert_eq!(after.current, live, "`current` must never be zeroed");
+        assert!(after.peak >= live, "the peak restarts at the live bytes");
+        assert_eq!((after.count, after.total), (0, 0));
+        drop(held);
+    }
+}
