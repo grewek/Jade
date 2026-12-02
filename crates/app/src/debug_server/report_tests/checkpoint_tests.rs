@@ -51,7 +51,7 @@ fn a_second_clock_step_does_not_replace_one_not_yet_taken(cx: &mut TestAppContex
     let app = open(cx, "text");
     let app = app.app.downgrade();
     // Without the app's loop between them, which takes the step.
-    let mut ask = |ms| cx.update(|cx| execute(Command::AdvanceClock { ms }, &app, cx));
+    let ask = |ms| cx.update(|cx| execute(Command::AdvanceClock { ms }, &app, cx));
     assert_eq!(ask(10), Answer::Ok);
     let second = ask(20);
     assert!(matches!(second, Answer::Error { .. }), "{second:?}");

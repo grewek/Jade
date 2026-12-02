@@ -1,3 +1,6 @@
+// Benches set a fixture up and stop at the first failure.
+#![allow(clippy::unwrap_used)]
+
 use criterion::{Criterion, criterion_group, criterion_main};
 use jade_core::{Vault, extract_wikilinks};
 use tempfile::TempDir;

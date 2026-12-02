@@ -2436,7 +2436,6 @@ mod tests {
     fn region_controls_hover_press_and_drag(cx: &mut TestAppContext) {
         use super::super::columns;
         use super::super::columns::handles::ColumnDrag;
-        use super::super::table::handles::Handle;
         use super::px;
         use super::{FrameView, LineLayout, RowCache};
         use super::{column_drag_percent, column_handle_for_pointer, column_hover_for_pointer};
@@ -2534,7 +2533,9 @@ mod tests {
             };
             let to = at(split.x(1) + 100., px(10.));
             let percent = column_drag_percent(editor, &view, &drag, to, window).unwrap();
-            assert!(percent[0] > 50 && percent[0] % 5 == 0 && percent[0] + percent[1] == 100);
+            assert!(
+                percent[0] > 50 && percent[0].is_multiple_of(5) && percent[0] + percent[1] == 100
+            );
 
             // Dragged far enough to stack the region (a column under 160px), the
             // drag is not lost: moving the pointer back brings the columns back,
@@ -3206,7 +3207,7 @@ mod tests {
             );
             let counts = |r: &RowCache| {
                 (0..13)
-                    .map(|i| rowcache::count_at(&r, i))
+                    .map(|i| rowcache::count_at(r, i))
                     .collect::<Vec<_>>()
             };
             assert_eq!(counts(&rows), counts(&fresh));
@@ -3278,11 +3279,8 @@ mod tests {
             );
             let fresh = build(&new_text, &doc, window);
             let n = new_text.lines().count();
-            let counts = |r: &RowCache| {
-                (0..n)
-                    .map(|i| rowcache::count_at(&r, i))
-                    .collect::<Vec<_>>()
-            };
+            let counts =
+                |r: &RowCache| (0..n).map(|i| rowcache::count_at(r, i)).collect::<Vec<_>>();
             assert_eq!(counts(&rows), counts(&fresh));
         })
         .unwrap();
@@ -3412,11 +3410,8 @@ mod tests {
             );
             let fresh = build(&new_text, &doc, window);
             let n = new_text.lines().count();
-            let counts = |r: &RowCache| {
-                (0..n)
-                    .map(|i| rowcache::count_at(&r, i))
-                    .collect::<Vec<_>>()
-            };
+            let counts =
+                |r: &RowCache| (0..n).map(|i| rowcache::count_at(r, i)).collect::<Vec<_>>();
             assert_eq!(counts(&rows), counts(&fresh));
         })
         .unwrap();
@@ -3626,7 +3621,7 @@ mod tests {
     fn moving_the_caret_in_a_region_keeps_its_exact_height(cx: &mut TestAppContext) {
         use super::super::doc::DocumentCache;
         use super::region::shape_region;
-        use super::{RowCache, Window, mono_char_width};
+        use super::{RowCache, Window};
 
         let para = "flowing words ".repeat(50);
         let text = format!(
@@ -4541,11 +4536,7 @@ mod tests {
             mouse(cx, window, "up", plus);
             assert_eq!(
                 state(cx, &editor).0,
-                BIG.replacen("| g | h |", "| | |\n| g | h |", 1).replacen(
-                    "| e | f |\n| | |\n| g",
-                    "| e | f |\n| | |\n| g",
-                    1
-                )
+                BIG.replacen("| g | h |", "| | |\n| g | h |", 1)
             );
             assert_rows_are_exact(cx, window, &editor);
             let (origin, grid) = grid_of(cx, window, &editor);

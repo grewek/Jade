@@ -757,8 +757,8 @@ fn array_rules_come_from_hline_and_the_column_spec() {
     );
     let r = rules(&l);
     assert_eq!(r.len(), 2, "{r:?}");
-    let (wide, tall): (Vec<(f32, f32, f32, f32)>, Vec<(f32, f32, f32, f32)>) =
-        r.iter().partition(|x| x.2 > x.3);
+    type Rule = (f32, f32, f32, f32);
+    let (wide, tall): (Vec<Rule>, Vec<Rule>) = r.iter().partition(|x| x.2 > x.3);
     assert_eq!((wide.len(), tall.len()), (1, 1));
     assert_close(wide[0].2, l.width);
 }

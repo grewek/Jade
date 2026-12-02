@@ -30,7 +30,7 @@ fn open(cx: &mut TestAppContext) -> (gpui_kit::AnyWindowHandle, Font) {
             f
         })
         .unwrap();
-    (window.into(), font)
+    (window, font)
 }
 
 /// The runs of line 1 of `text` at `width`, with the advance of one character

@@ -1,6 +1,9 @@
 //! Jade's app as a library, so `main.rs` stays a one-line launcher and the
 //! editor internals can be benchmarked and tested from outside the binary.
 
+// Test functions are long scripts; the rule stays for shipped code.
+#![cfg_attr(test, allow(clippy::too_many_lines))]
+
 mod app;
 mod assets;
 #[cfg(test)]

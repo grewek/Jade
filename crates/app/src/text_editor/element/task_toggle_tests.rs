@@ -2,7 +2,6 @@
 //! to the caret at the top.
 
 use super::super::Editor;
-use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, TestAppContext, WindowOptions};
 
 #[gpui_kit::test]

@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn totals_cover_the_document_without_counting_newlines() {
         let stats = DocStats::new("one two\n\n- three\nfour");
-        assert_eq!((stats.words(), stats.chars()), (4, 7 + 0 + 7 + 4));
+        assert_eq!((stats.words(), stats.chars()), (4, 7 + 7 + 4));
     }
 
     /// The threaded cold count must equal a plain line-by-line one, whatever
