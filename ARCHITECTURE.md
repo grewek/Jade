@@ -27,7 +27,7 @@ Rules and invariants: what must stay true, and the non-obvious traps. Not auto-l
 
 - **At most one tab per note**; each tab owns its `Editor` (cursor, scroll, undo survive switching).
 - **Autosave** is debounced (`AUTOSAVE_DEBOUNCE`, 500 ms) and writes only `dirty` tabs. Saves that must not miss the last keystroke ignore `dirty`, which can lag it: `open_note` saves the outgoing tab (`persist_tab`), vault renames and quit save all tabs (`persist_all_tabs`).
-- **A save replaces a note whole or not at all** (temp file, then rename). Not met yet: `Note::save` writes in place (#200).
+- **A save replaces a note whole or not at all** (temp file, then rename).
 - **Undo entries are deltas** (replaced range plus removed text); bursts of same-kind edits coalesce; the stack is capped at `UNDO_STACK_CAP`. Undo and redo report the `TextEdit` they applied, so derived state is patched like for any edit.
 - **`EditorBuffer` grows in chunks** (`TEXT_GROWTH_CHUNK`), not by doubling.
 
