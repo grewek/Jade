@@ -135,7 +135,7 @@ pub enum Command {
         #[serde(default)]
         button: Button,
         /// 1 = single, 2 = double click.
-        #[serde(default = "one")]
+        #[serde(default = "default_click_count")]
         count: u8,
         #[serde(default)]
         modifiers: Modifiers,
@@ -242,7 +242,7 @@ pub enum Command {
     },
 }
 
-fn one() -> u8 {
+fn default_click_count() -> u8 {
     1
 }
 
