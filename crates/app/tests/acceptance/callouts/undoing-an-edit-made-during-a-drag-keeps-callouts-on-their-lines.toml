@@ -1,0 +1,24 @@
+id = "undoing-an-edit-made-during-a-drag-keeps-callouts-on-their-lines"
+spec = []
+source = "#140, fuzz seed 1"
+from_stage = 6
+size = "1000x700"
+# The button stays down while "\n" is typed; the pointer then moves on, and
+# the undo takes the edit back. Without the move every frame is whole; with
+# it, letting the button go before the undo changes nothing.
+note = "$$\n\\sum_{i=0}^{n} x_i\n$$\n\n> [!warning] An open callout\n> body\n> - with a list"
+
+[[step]]
+press = { line = 6, col = 15 }
+
+[[step]]
+type = "\n"
+
+[[step]]
+move = { line = 0, col = 0 }
+
+[[step]]
+undo = {}
+
+[[expect]]
+every_frame_consistent = true

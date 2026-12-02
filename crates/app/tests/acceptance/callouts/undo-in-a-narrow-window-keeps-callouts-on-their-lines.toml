@@ -1,0 +1,23 @@
+id = "undo-in-a-narrow-window-keeps-callouts-on-their-lines"
+spec = []
+source = "#140, fuzz seeds 34, 23"
+from_stage = 6
+size = "1000x700"
+# Needs the edit, the caret in the callout, the narrow window (728x315; at
+# 900x700 every frame is whole) and the undo after the resize.
+note = "$$\n\\sum_{i=0}^{n} x_i\n$$\n\n> [!warning] An open callout\n> body\n> - with a list"
+
+[[step]]
+type = "é"
+
+[[step]]
+click = { line = 6, col = 15 }
+
+[[step]]
+resize = "728x315"
+
+[[step]]
+undo = {}
+
+[[expect]]
+every_frame_consistent = true
