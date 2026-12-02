@@ -3,7 +3,8 @@
 use gpui_kit::component::WindowExt;
 use gpui_kit::{App, ClipboardItem, Focusable, WeakEntity, px, size};
 use jade_debug_protocol::{
-    Answer, AppState, Command, EditorState, Event, Fault, MAX_TEXT_BYTES, Query, ThemeState, Topic,
+    Answer, AppState, Command, EditorState, Event, Fault, MAX_TEXT_BYTES, NO_PLACE, Query,
+    ThemeState, Topic,
 };
 
 use super::{faults, input, places, report};
@@ -59,6 +60,7 @@ pub(super) fn execute(command: Command, app: &WeakEntity<JadeApp>, cx: &mut App)
         }
         Command::Resize { width, height } => resize(width, height, cx),
         Command::FocusEditor => focus_editor(app, cx),
+        Command::PlaceOf { line, col } => place_of(app, line, col, cx),
         command if input::is_input(&command) => inject(&command, app, cx),
         other => error(format!("not implemented yet: {other:?}")),
     }
@@ -143,6 +145,22 @@ fn focus_editor(app: &WeakEntity<JadeApp>, cx: &mut App) -> Answer {
     });
     match focused {
         Ok(Ok(())) => Answer::Ok,
+        Ok(Err(why)) => error(why),
+        Err(err) => error(format!("window unavailable: {err}")),
+    }
+}
+
+fn place_of(app: &WeakEntity<JadeApp>, line: usize, col: usize, cx: &mut App) -> Answer {
+    let (Some(app), Some(handle)) = (app.upgrade(), first_window(cx)) else {
+        return error("the app window is gone");
+    };
+    let found = handle.update(cx, |_, window, cx| {
+        let editor = app.read(cx).editor().cloned().ok_or("no note is open")?;
+        places::point_of(&editor, (line, col), window, cx)
+            .map_err(|why| format!("{NO_PLACE}: {why}"))
+    });
+    match found {
+        Ok(Ok(point)) => Answer::Place(point),
         Ok(Err(why)) => error(why),
         Err(err) => error(format!("window unavailable: {err}")),
     }

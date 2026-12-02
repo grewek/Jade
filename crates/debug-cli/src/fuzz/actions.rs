@@ -72,6 +72,17 @@ pub(super) enum Step {
         dx: i32,
         dy: i32,
     },
+    /// `Press` at the place where the caret would be drawn at a line and
+    /// column. Only a script rewritten for the catalog has one.
+    PressText {
+        line: usize,
+        col: usize,
+    },
+    /// `Move` to such a place.
+    MoveText {
+        line: usize,
+        col: usize,
+    },
     /// The fuzzer's own checks of the saved file and of undo and redo. No
     /// random step: a script has one at fixed places.
     Checkpoint,
@@ -107,6 +118,8 @@ impl fmt::Display for Step {
             Step::DragText { line, col, dx, dy } => {
                 write!(f, "drag from line {line} col {col} by {dx},{dy}")
             }
+            Step::PressText { line, col } => write!(f, "press line {line} col {col}"),
+            Step::MoveText { line, col } => write!(f, "move to line {line} col {col}"),
             Step::Checkpoint => f.write_str("checkpoint: autosave, undo and redo"),
         }
     }
@@ -395,7 +408,11 @@ mod tests {
                 }
                 Step::Wait(ms) => assert!(*ms <= MAX_WAIT_MS),
                 Step::Key(_) | Step::Release => {}
-                Step::ClickText { .. } | Step::DragText { .. } | Step::Checkpoint => {
+                Step::ClickText { .. }
+                | Step::DragText { .. }
+                | Step::PressText { .. }
+                | Step::MoveText { .. }
+                | Step::Checkpoint => {
                     panic!("no random step")
                 }
             }

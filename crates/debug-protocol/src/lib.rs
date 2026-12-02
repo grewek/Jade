@@ -232,6 +232,11 @@ pub enum Command {
     /// Gives the open note's editor the keyboard focus without a click, which
     /// could land on a control that acts or keeps the focus. The caret stays.
     FocusEditor,
+    /// The window point of a place in the text; [`NO_PLACE`] is its error.
+    PlaceOf {
+        line: usize,
+        col: usize,
+    },
     /// Resizes the window, in logical pixels.
     Resize {
         width: f32,
@@ -700,6 +705,8 @@ pub enum Answer {
         text: String,
         total_len: usize,
     },
+    /// Reply to `PlaceOf`.
+    Place(Point),
     WindowSize {
         width: f32,
         height: f32,

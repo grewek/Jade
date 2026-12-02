@@ -392,36 +392,31 @@ impl Run<'_> {
                 None => Ok(None),
             },
             Step::Press(at) => {
-                if self.held.is_some() {
-                    self.note_down(BUTTON_DOWN);
-                    self.unsent = true;
+                if self.refuse_a_second_press() {
                     return Ok(None);
                 }
-                let Some(at) = self.place(*at)? else {
-                    return Ok(None);
-                };
-                self.held = Some(Held { at, resized: false });
-                self.gestures.pressed = true;
-                self.input(Command::MouseDown {
-                    at: Location::Point(at),
-                    button: Button::Left,
-                    modifiers: Modifiers::default(),
-                })
+                match self.place(*at)? {
+                    Some(at) => self.press_at(at),
+                    None => Ok(None),
+                }
             }
-            Step::Move(to) => {
-                let Some(to) = self.place(*to)? else {
+            Step::PressText { line, col } => {
+                if self.refuse_a_second_press() {
                     return Ok(None);
-                };
-                let pressed = self.held.as_mut().map(|held| {
-                    held.at = to;
-                    Button::Left
-                });
-                self.input(Command::MouseMove {
-                    at: Location::Point(to),
-                    pressed,
-                    modifiers: Modifiers::default(),
-                })
+                }
+                match self.place_in_text(*line, *col)? {
+                    Some(at) => self.press_at(at),
+                    None => Ok(None),
+                }
             }
+            Step::Move(to) => match self.place(*to)? {
+                Some(to) => self.move_to(to),
+                None => Ok(None),
+            },
+            Step::MoveText { line, col } => match self.place_in_text(*line, *col)? {
+                Some(to) => self.move_to(to),
+                None => Ok(None),
+            },
             Step::Release => self.release(),
             Step::Scroll(dy) => self.scroll(*dy),
             Step::Wait(ms) => {
@@ -439,6 +434,38 @@ impl Run<'_> {
                 Ok(None)
             }
         }
+    }
+
+    /// Whether a press has to be left out because the button is down already.
+    fn refuse_a_second_press(&mut self) -> bool {
+        let down = self.held.is_some();
+        if down {
+            self.note_down(BUTTON_DOWN);
+            self.unsent = true;
+        }
+        down
+    }
+
+    fn press_at(&mut self, at: Point) -> Result<Option<InputReport>, Stop> {
+        self.held = Some(Held { at, resized: false });
+        self.gestures.pressed = true;
+        self.input(Command::MouseDown {
+            at: Location::Point(at),
+            button: Button::Left,
+            modifiers: Modifiers::default(),
+        })
+    }
+
+    fn move_to(&mut self, to: Point) -> Result<Option<InputReport>, Stop> {
+        let pressed = self.held.as_mut().map(|held| {
+            held.at = to;
+            Button::Left
+        });
+        self.input(Command::MouseMove {
+            at: Location::Point(to),
+            pressed,
+            modifiers: Modifiers::default(),
+        })
     }
 
     fn scroll(&mut self, dy: i32) -> Result<Option<InputReport>, Stop> {
