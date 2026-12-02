@@ -42,6 +42,10 @@ pub(super) struct Session {
     cx: HeadlessAppContext,
     window: AnyWindowHandle,
     app: Entity<JadeApp>,
+    /// Where the pointer last was, for a `release`.
+    pointer: Option<Location>,
+    /// A `press` has no `release` yet.
+    held: bool,
     _env: [EnvVar; 2],
     _vault: TempDir,
     _config: TempDir,
@@ -117,6 +121,8 @@ impl Session {
             cx,
             window,
             app,
+            pointer: None,
+            held: false,
             _env: env,
             _vault: vault,
             _config: config,
@@ -205,6 +211,15 @@ impl Session {
                     modifiers: Modifiers::default(),
                 })
             }
+            Step::Press(at) => {
+                let at = self.location(at)?;
+                self.press_button(at)
+            }
+            Step::Move(at) => {
+                let at = self.location(at)?;
+                self.move_pointer(at)
+            }
+            Step::Release {} => self.release_button(),
             Step::Compose { preview, commit } => self.compose(preview, commit),
             Step::Command(command) => {
                 return Err(StepError::Unsupported(format!(
@@ -236,6 +251,42 @@ impl Session {
             }
         };
         result.map_err(StepError::Failed)
+    }
+
+    fn press_button(&mut self, at: Location) -> Result<(), String> {
+        if self.held {
+            return Err("press: the button is already down".into());
+        }
+        self.held = true;
+        self.pointer = Some(at.clone());
+        self.input(Command::MouseDown {
+            at,
+            button: Button::Left,
+            modifiers: Modifiers::default(),
+        })
+    }
+
+    fn move_pointer(&mut self, at: Location) -> Result<(), String> {
+        self.pointer = Some(at.clone());
+        self.input(Command::MouseMove {
+            at,
+            pressed: self.held.then_some(Button::Left),
+            modifiers: Modifiers::default(),
+        })
+    }
+
+    fn release_button(&mut self) -> Result<(), String> {
+        let at = self
+            .pointer
+            .clone()
+            .filter(|_| self.held)
+            .ok_or("release: the button is not down")?;
+        self.held = false;
+        self.input(Command::MouseUp {
+            at,
+            button: Button::Left,
+            modifiers: Modifiers::default(),
+        })
     }
 
     fn press(&mut self, chord: &str) -> Result<(), String> {

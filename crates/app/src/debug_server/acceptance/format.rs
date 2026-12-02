@@ -68,6 +68,13 @@ pub(super) enum Step {
         #[serde(default)]
         dy: f32,
     },
+    /// The left button goes down at `at` and stays down until `release`;
+    /// other steps may come between, as in a drag the user is still making.
+    Press(ClickAt),
+    /// The pointer moves to `at`, with the left button held after a `press`.
+    Move(ClickAt),
+    /// The left button comes up where the pointer last was.
+    Release {},
     /// A layout command of `SPEC.md` §10.2, run where the caret is.
     Command(LayoutCommand),
     /// Drags the `divider`th divider (from 0) of the region opening at `line`
