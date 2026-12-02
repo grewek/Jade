@@ -26,8 +26,13 @@ pub(super) enum Noted {
         col: usize,
         at: (f32, f32),
     },
-    /// A move to this window point.
-    Moved((f32, f32)),
+    /// A move to this window point, and the caret after it: with the button
+    /// held, the place the pointer is over.
+    Moved {
+        line: usize,
+        col: usize,
+        at: (f32, f32),
+    },
     /// A checkpoint, which undid and redid this many steps.
     Undid(usize),
     /// Nothing was sent: the step does nothing in a run of the catalog too.
@@ -47,8 +52,9 @@ pub(super) fn can_expect(kind: Kind, text: &str) -> Result<(), &'static str> {
 }
 
 /// A press with the moves up to its release, or up to the script's end, as one
-/// click or drag; and how many steps that is.
-fn gesture(steps: &[Step], noted: &[Noted]) -> Result<(Step, usize), &'static str> {
+/// click or drag, and how many steps that is; `None` where something else
+/// happens while the button is down, which takes the steps of its own.
+fn gesture(steps: &[Step], noted: &[Noted]) -> Result<Option<(Step, usize)>, &'static str> {
     let Some(&Noted::Pressed { line, col, at }) = noted.first() else {
         return Err("a press was not noted");
     };
@@ -56,14 +62,14 @@ fn gesture(steps: &[Step], noted: &[Noted]) -> Result<(Step, usize), &'static st
     let mut taken = 1;
     while let Some(step) = steps.get(taken) {
         match (step, noted.get(taken)) {
-            (Step::Move(_), Some(&Noted::Moved(point))) => to = Some(point),
+            (Step::Move(_), Some(&Noted::Moved { at: point, .. })) => to = Some(point),
             // Waiting changes nothing a drag of the catalog could say.
             (Step::Move(_) | Step::Wait(_) | Step::Press(_), _) => {}
             (Step::Release, _) => {
                 taken += 1;
                 break;
             }
-            _ => return Err("the catalog takes no other step while the button is down"),
+            _ => return Ok(None),
         }
         taken += 1;
     }
@@ -76,7 +82,7 @@ fn gesture(steps: &[Step], noted: &[Noted]) -> Result<(Step, usize), &'static st
         },
         None => Step::ClickText { line, col },
     };
-    Ok((step, taken))
+    Ok(Some((step, taken)))
 }
 
 /// `script` in the steps the catalog has, with what a run of it noted.
@@ -86,6 +92,7 @@ pub(super) fn rewrite(script: &Script, noted: &[Noted]) -> Result<Script, &'stat
     }
     let mut steps = Vec::with_capacity(script.steps.len());
     let mut at = 0;
+    let mut held = false;
     // A finding ends a run, so there may be fewer notes than steps.
     while let (Some(step), Some(&note)) = (script.steps.get(at), noted.get(at)) {
         let mut taken = 1;
@@ -102,13 +109,28 @@ pub(super) fn rewrite(script: &Script, noted: &[Noted]) -> Result<Script, &'stat
                 }
                 steps.push(Step::ClickText { line, col });
             }
-            (Step::Press(_), _) => {
-                let (step, used) = gesture(&script.steps[at..], &noted[at..])?;
-                steps.push(step);
-                taken = used;
+            (Step::Press(_), Noted::Pressed { line, col, .. }) => {
+                match gesture(&script.steps[at..], &noted[at..])? {
+                    Some((step, used)) => {
+                        steps.push(step);
+                        taken = used;
+                    }
+                    None => {
+                        steps.push(Step::PressText { line, col });
+                        held = true;
+                    }
+                }
             }
+            (Step::Move(_), Noted::Moved { line, col, .. }) if held => {
+                steps.push(Step::MoveText { line, col });
+            }
+            (Step::Release, _) if held => {
+                steps.push(Step::Release);
+                held = false;
+            }
+            (Step::Press(_), _) => return Err("a press was not noted"),
             (Step::Move(_) | Step::Release, _) => {
-                return Err("the catalog moves the pointer only in a drag");
+                return Err("the catalog moves the pointer only after a press");
             }
             (Step::Checkpoint, Noted::Undid(count)) => {
                 steps.extend(std::iter::repeat_n(Step::Key("ctrl-z"), count));
@@ -152,6 +174,9 @@ fn step_toml(step: &Step) -> Result<String, &'static str> {
         Step::DragText { line, col, dx, dy } => format!(
             "drag = {{ from = {{ line = {line}, col = {col} }}, dx = {dx}.0, dy = {dy}.0 }}"
         ),
+        Step::PressText { line, col } => format!("press = {{ line = {line}, col = {col} }}"),
+        Step::MoveText { line, col } => format!("move = {{ line = {line}, col = {col} }}"),
+        Step::Release => "release = {}".to_owned(),
         Step::Type(text) => format!("type = {}", quoted(text)),
         Step::Paste(text) => format!("paste = {}", quoted(text)),
         Step::Key("ctrl-z") => "undo = {}".to_owned(),
@@ -159,12 +184,9 @@ fn step_toml(step: &Step) -> Result<String, &'static str> {
         Step::Key(chord) => format!("key = {}", quoted(chord)),
         Step::Scroll(dy) => format!("scroll = {{ dy = {dy}.0 }}"),
         Step::Resize(width, height) => format!("resize = \"{width}x{height}\""),
-        Step::Click { .. }
-        | Step::Press(_)
-        | Step::Move(_)
-        | Step::Release
-        | Step::Wait(_)
-        | Step::Checkpoint => return Err("a step the catalog does not have"),
+        Step::Click { .. } | Step::Press(_) | Step::Move(_) | Step::Wait(_) | Step::Checkpoint => {
+            return Err("a step the catalog does not have");
+        }
     })
 }
 
@@ -217,6 +239,14 @@ mod tests {
         at: (10., 20.),
     };
 
+    fn moved(x: f32, y: f32) -> Noted {
+        Noted::Moved {
+            line: 4,
+            col: 0,
+            at: (x, y),
+        }
+    }
+
     #[test]
     fn pointer_steps_become_clicks_and_drags_at_lines_and_columns() {
         let steps = vec![
@@ -233,9 +263,9 @@ mod tests {
         let noted = [
             PRESSED,
             PRESSED,
-            Noted::Moved((0., 0.)),
+            moved(0., 0.),
             Noted::Plain,
-            Noted::Moved((40.4, 18.)),
+            moved(40.4, 18.),
             Noted::Plain,
             PRESSED,
             Noted::Plain,
@@ -252,6 +282,47 @@ mod tests {
             rewrite(&script(steps), &noted).unwrap().steps,
             [click_text.clone(), drag, click_text.clone(), click_text]
         );
+    }
+
+    #[test]
+    fn what_happens_while_the_button_is_down_keeps_the_press_and_the_moves() {
+        let typed = Step::Type("a".into());
+        let steps = vec![
+            Step::Press(SPOT),
+            typed.clone(),
+            Step::Wait(5),
+            Step::Move(SPOT),
+            Step::Release,
+            Step::Move(SPOT),
+        ];
+        let noted = [
+            PRESSED,
+            Noted::Plain,
+            Noted::Plain,
+            moved(7., 7.),
+            Noted::Plain,
+            moved(9., 9.),
+        ];
+        // The last move, after the release, is only a hover: not sayable.
+        assert!(rewrite(&script(steps.clone()), &noted).is_err());
+        let held = rewrite(&script(steps[..5].to_vec()), &noted[..5]).unwrap();
+        assert_eq!(
+            held.steps,
+            [
+                Step::PressText { line: 2, col: 1 },
+                typed,
+                Step::MoveText { line: 4, col: 0 },
+                Step::Release,
+            ]
+        );
+        let toml = render(1, "frame: x", &held).unwrap();
+        for line in [
+            "press = { line = 2, col = 1 }",
+            "move = { line = 4, col = 0 }",
+            "release = {}",
+        ] {
+            assert!(toml.contains(&format!("[[step]]\n{line}\n")), "{toml}");
+        }
     }
 
     #[test]
@@ -274,10 +345,8 @@ mod tests {
     fn what_the_catalog_cannot_say_is_refused() {
         let refused = |steps: Vec<Step>, noted: &[Noted]| rewrite(&script(steps), noted).is_err();
         assert!(refused(vec![click(2)], &[PRESSED]));
-        assert!(refused(vec![Step::Move(SPOT)], &[Noted::Moved((1., 1.))]));
+        assert!(refused(vec![Step::Move(SPOT)], &[moved(1., 1.)]));
         assert!(refused(vec![Step::Release], &[Noted::Plain]));
-        let typing = vec![Step::Press(SPOT), Step::Type("a".into())];
-        assert!(refused(typing, &[PRESSED, Noted::Plain]));
         assert!(refused(vec![Step::Key("up")], &[Noted::Helped]));
         assert!(can_expect(Kind::Invariant, "frame: x").is_ok());
         assert!(can_expect(Kind::Invariant, "the caret is in a character").is_err());
@@ -307,6 +376,6 @@ mod tests {
             toml.ends_with("[[expect]]\nevery_frame_consistent = true\n"),
             "{toml}"
         );
-        assert!(render(7, "x", &script(vec![Step::Release])).is_err());
+        assert!(render(7, "x", &script(vec![Step::Move(SPOT)])).is_err());
     }
 }

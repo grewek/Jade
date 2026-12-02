@@ -2,7 +2,8 @@
 //! each step, and the steps that name places in the text.
 
 use jade_debug_protocol::{
-    Answer, Button, Command, DEFAULT_DRAG_STEPS, InputReport, Location, Modifiers, Query,
+    Answer, Button, Command, DEFAULT_DRAG_STEPS, InputReport, Location, Modifiers, NO_PLACE, Point,
+    Query,
 };
 
 use super::super::actions::Step;
@@ -35,6 +36,24 @@ impl Run<'_> {
         self.input(command)
     }
 
+    /// The window point of a place in the text, which a release may go to
+    /// later. `None`, and a note that the fuzzer helped, for a place the app
+    /// does not have.
+    pub(super) fn place_in_text(&mut self, line: usize, col: usize) -> Result<Option<Point>, Stop> {
+        match self.app.call(Command::PlaceOf { line, col })? {
+            Answer::Place(point) => {
+                self.pointer = Some(point);
+                Ok(Some(point))
+            }
+            Answer::Error { message } if message.starts_with(NO_PLACE) => {
+                self.note_down(&message);
+                self.helped = true;
+                Ok(None)
+            }
+            other => Err(Stop::Broken(format!("no place: {other:?}"))),
+        }
+    }
+
     /// What `step`, which was just performed, came to.
     pub(super) fn what_came_of(&mut self, step: &Step) -> Result<Noted, Stop> {
         Ok(match step {
@@ -51,7 +70,15 @@ impl Run<'_> {
                 None => Noted::Unsent,
             },
             Step::Move(_) => match self.pointer {
-                Some(at) => Noted::Moved((at.x, at.y)),
+                Some(at) => {
+                    // With the button held, the caret follows the pointer.
+                    let (line, col) = self.caret()?;
+                    Noted::Moved {
+                        line,
+                        col,
+                        at: (at.x, at.y),
+                    }
+                }
                 None => Noted::Unsent,
             },
             Step::Checkpoint => Noted::Undid(self.undone),
