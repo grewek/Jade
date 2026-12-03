@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use jade_debug_protocol::{Answer, Command};
@@ -17,6 +18,15 @@ pub(super) const NOTE: &str = "Note";
 const NO_REPLY: &str = "no reply from the UI thread";
 /// How long a process that stopped answering gets to finish exiting.
 const EXIT_WAIT: Duration = Duration::from_secs(2);
+
+/// Runs started in this process; tells two runs of one seed apart.
+static STARTED: AtomicU32 = AtomicU32::new(0);
+
+/// A folder no other run, in this process or another, uses.
+fn work_dir(seed: u64) -> PathBuf {
+    let run = STARTED.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("jade-fuzz-{}-{seed}-{run}", std::process::id()))
+}
 
 fn note_path(vault: &Path) -> PathBuf {
     vault.join(format!("{NOTE}.md"))
@@ -39,7 +49,7 @@ pub(super) struct App {
 impl App {
     /// Starts the app on a vault holding `note` alone, with default settings.
     pub(super) fn start(bin: &Path, note: &str, seed: u64) -> Result<Self, String> {
-        let dir = std::env::temp_dir().join(format!("jade-fuzz-{}-{seed}", std::process::id()));
+        let dir = work_dir(seed);
         let (vault, config) = (dir.join("vault"), dir.join("config"));
         let io = |err: std::io::Error| format!("{}: {err}", dir.display());
         let _ = std::fs::remove_dir_all(&dir);
@@ -138,6 +148,11 @@ fn panic_message(log: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_runs_of_one_seed_never_share_a_folder() {
+        assert_ne!(work_dir(51), work_dir(51));
+    }
 
     #[test]
     fn the_first_panic_is_taken_from_the_log() {
