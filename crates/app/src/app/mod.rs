@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::debug_server::{self, targets::DebugName};
 use crate::text_editor::{Editor, EditorEvent};
@@ -22,6 +23,7 @@ use crate::text_editor::TextSettings;
 mod chrome;
 mod dialogs;
 mod notes;
+mod saves;
 mod search;
 mod sidebar;
 mod tabs;
@@ -29,7 +31,7 @@ mod welcome;
 
 pub(crate) use sidebar::SidebarSide;
 #[allow(unused_imports)]
-use {chrome::*, dialogs::*, search::*, sidebar::*, tabs::*};
+use {chrome::*, dialogs::*, saves::*, search::*, sidebar::*, tabs::*};
 
 /// The window's `app_id`; must match the desktop entry's file name.
 const APP_ID: &str = "jade";
@@ -98,6 +100,9 @@ pub(crate) enum SidebarTab {
 
 pub(crate) struct JadeApp {
     vault: Vault,
+    /// Raised by the writer thread after each save; see `saves.rs`.
+    saves: Arc<Signal>,
+    _saves_task: Task<()>,
     /// Open notes, one tab each; at most one tab per note.
     pub(crate) tabs: Tabs,
     _quit_subscription: Subscription,
@@ -129,11 +134,13 @@ pub(crate) struct JadeApp {
 
 /// The vault at `path`; when it cannot be read, an empty one at that path and
 /// the reason, which the main pane shows.
-fn load_vault(path: PathBuf) -> (Vault, Option<String>) {
-    match Vault::open(&path) {
+fn load_vault(path: PathBuf, saves: &Arc<Signal>) -> (Vault, Option<String>) {
+    let (mut vault, error) = match Vault::open(&path) {
         Ok(vault) => (vault, None),
         Err(err) => (Vault::empty(path), Some(err.to_string())),
-    }
+    };
+    install_save_hooks(&mut vault, saves);
+    (vault, error)
 }
 
 /// The direct parent folder id of a note/folder id, or `None` at the vault root.
@@ -143,15 +150,19 @@ fn parent_of(id: &str) -> Option<&str> {
 
 impl JadeApp {
     pub(crate) fn new(vault_path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (vault, error) = load_vault(vault_path);
-        Self::with_vault(vault, error, window, cx)
+        let saves = Arc::new(Signal::default());
+        let (vault, error) = load_vault(vault_path, &saves);
+        Self::with_vault(vault, error, saves, window, cx)
     }
 
     /// First start: no vault yet. The welcome dialog fills it in through
     /// [`Self::open_vault`]; until then nothing can write, because the empty
     /// vault's root is the empty path and the dialog blocks the UI.
     pub(crate) fn new_unconfigured(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::with_vault(Vault::empty(PathBuf::new()), None, window, cx)
+        let saves = Arc::new(Signal::default());
+        let mut vault = Vault::empty(PathBuf::new());
+        install_save_hooks(&mut vault, &saves);
+        Self::with_vault(vault, None, saves, window, cx)
     }
 
     /// Switches to the vault at `path`. Only called while no note is open
@@ -161,7 +172,7 @@ impl JadeApp {
             self.tabs.active_index().is_none(),
             "open_vault needs no open notes"
         );
-        (self.vault, self.error) = load_vault(path);
+        (self.vault, self.error) = load_vault(path, &self.saves);
         self.collapsed_folders.clear();
         self.content_generation += 1;
         self.search.mark_stale();
@@ -171,13 +182,17 @@ impl JadeApp {
     fn with_vault(
         vault: Vault,
         error: Option<String>,
+        saves: Arc<Signal>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let sidebar_focus = cx.focus_handle();
+        let saves_task = Self::watch_saves(Arc::clone(&saves), cx);
 
         Self {
             vault,
+            saves,
+            _saves_task: saves_task,
             tabs: Tabs::new(),
             // Debounced saves can still be pending at quit.
             _quit_subscription: cx.on_app_quit(|this, cx| {
