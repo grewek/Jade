@@ -67,7 +67,8 @@ impl Vault {
     /// Creates a note titled `title` inside `parent` (vault root if `None`),
     /// dedupeing by appending " 1", " 2", ... if that title is already taken there.
     pub fn create_note(&mut self, title: &str, parent: Option<&str>) -> std::io::Result<String> {
-        self.notes_changed();
+        // No wait for saves: none can target a note that does not exist yet.
+        self.forget_derived();
         let dir = match parent {
             Some(parent) => self.root.join(parent),
             None => self.root.clone(),
@@ -259,9 +260,15 @@ impl Vault {
         Ok(())
     }
 
-    /// Forgets what was derived from the set of notes; call before changing it.
+    /// Call before moving or removing notes: a pending save would otherwise
+    /// write one back.
     fn notes_changed(&mut self) {
         self.saves.wait_idle();
+        self.forget_derived();
+    }
+
+    /// Forgets what was derived from the set of notes; call before changing it.
+    fn forget_derived(&mut self) {
         self.title_index.take();
         self.backlink_index.take();
     }

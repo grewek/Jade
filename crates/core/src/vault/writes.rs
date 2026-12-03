@@ -129,6 +129,19 @@ mod tests {
     }
 
     #[test]
+    fn creating_a_note_does_not_wait_for_pending_saves() {
+        let dir = temp_vault();
+        std::fs::write(dir.path().join("A.md"), "old").unwrap();
+        let (mut vault, open) = held_vault(dir.path());
+        vault.request_save("A", "new".into(), 1).unwrap();
+
+        vault.create_note("B", None).unwrap();
+
+        assert!(vault.take_save_outcomes(None).is_empty(), "still held");
+        open.send(()).unwrap();
+    }
+
+    #[test]
     fn a_save_refreshes_the_cached_links_from_the_given_text() {
         let dir = temp_vault();
         std::fs::write(dir.path().join("A.md"), "no links").unwrap();
