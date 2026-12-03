@@ -11,6 +11,50 @@ use jade_core::{Note, Outcome, REWRITE_TAG, Vault};
 use super::tabs::Notice;
 use super::*;
 
+/// The notes whose save failed, and the system's error for the first, for the
+/// action the failure refused.
+#[derive(Default)]
+pub(super) struct SaveFailure {
+    pub(super) titles: Vec<String>,
+    pub(super) error: String,
+}
+
+impl SaveFailure {
+    fn add(&mut self, title: String, error: String) {
+        if self.titles.is_empty() {
+            self.error = error;
+        }
+        self.titles.push(title);
+    }
+
+    fn merge(&mut self, other: Self) {
+        if self.titles.is_empty() {
+            self.error = other.error;
+        }
+        self.titles.extend(other.titles);
+    }
+
+    fn into_result(self) -> Result<(), Self> {
+        if self.titles.is_empty() {
+            Ok(())
+        } else {
+            Err(self)
+        }
+    }
+}
+
+/// What the user asked for when a failed save stopped it: done if they choose
+/// to lose the text.
+#[derive(Clone)]
+pub(super) enum Closing {
+    /// Close the tab of this note.
+    Tab(String),
+    /// Show note `to` in the tab of note `from`.
+    Replace { from: String, to: String },
+    /// Close the window, which quits.
+    Quit,
+}
+
 /// Wakes the main thread when the writer has finished a save.
 #[derive(Default)]
 pub(super) struct Signal {
@@ -88,8 +132,14 @@ impl JadeApp {
     }
 
     /// Hands the tab's text to the writer. Takes the one copy a save costs
-    /// (#239); the vault's links follow once the writer has scanned it.
-    pub(super) fn request_save(&mut self, ix: usize, cx: &mut Context<Self>) -> Result<(), ()> {
+    /// (#239); the vault's links follow once the writer has scanned it. `Err`
+    /// is the error when the request itself failed.
+    pub(super) fn request_save(
+        &mut self,
+        ix: usize,
+        notice: Notice,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let tab = &self.tabs[ix];
         let text = debug_server::faults::saved(tab.editor.read(cx).buffer().snapshot());
         let (id, tag) = (tab.note_id.clone(), tab.edits);
@@ -103,45 +153,63 @@ impl JadeApp {
                 Ok(())
             }
             Err(error) => {
+                let error = error.to_string();
                 self.tabs[ix].dirty = true;
-                Self::tell_save_failed(id, error.to_string(), cx);
-                Err(())
+                let told = std::mem::replace(&mut self.tabs[ix].save_failed, true);
+                if notice == Notice::OncePerRun && !told {
+                    Self::tell_save_failed(vec![self.tab_title(ix)], error.clone(), cx);
+                }
+                Err(error)
             }
         }
     }
 
+    fn tab_title(&self, ix: usize) -> String {
+        let id = &self.tabs[ix].note_id;
+        self.vault
+            .note(id)
+            .map_or_else(|| id.clone(), |note| note.title.clone())
+    }
+
     /// The tab's save, written before this returns: for the actions that must
-    /// know the result (switching the tab's note, closing it).
+    /// know the result (switching the tab's note, closing it). On `Err` the
+    /// caller says why, or asks.
     pub(super) fn persist_tab(
         &mut self,
         ix: usize,
         notice: Notice,
         cx: &mut Context<Self>,
-    ) -> Result<(), ()> {
-        self.request_save(ix, cx)?;
+    ) -> Result<(), SaveFailure> {
+        if let Err(error) = self.request_save(ix, notice, cx) {
+            let mut failure = SaveFailure::default();
+            failure.add(self.tab_title(ix), error);
+            return Err(failure);
+        }
         let id = self.tabs[ix].note_id.clone();
         self.vault.wait_for_save_of(&id);
         let outcomes = self.vault.take_save_outcomes(Some(&id));
-        failed_to_result(self.apply_outcomes(outcomes, notice, cx))
+        self.apply_outcomes(outcomes, notice, cx).into_result()
     }
 
     /// Saves every open note and waits for all of them, even when one fails:
     /// before vault operations that change note ids, and at quit. Unlike the
     /// autosave this does not rely on `dirty`, which is set by an event that
-    /// can still be queued. `Err` when any save failed.
+    /// can still be queued. `Err` names every note whose save failed.
     pub(super) fn persist_all_tabs(
         &mut self,
         notice: Notice,
         cx: &mut Context<Self>,
-    ) -> Result<(), ()> {
-        let mut failed = false;
+    ) -> Result<(), SaveFailure> {
+        let mut failure = SaveFailure::default();
         for ix in 0..self.tabs.len() {
-            failed |= self.request_save(ix, cx).is_err();
+            if let Err(error) = self.request_save(ix, notice, cx) {
+                failure.add(self.tab_title(ix), error);
+            }
         }
         self.vault.wait_for_saves();
         let outcomes = self.vault.take_save_outcomes(None);
-        failed |= self.apply_outcomes(outcomes, notice, cx);
-        failed_to_result(failed)
+        failure.merge(self.apply_outcomes(outcomes, notice, cx));
+        failure.into_result()
     }
 
     /// Persists the dirty tabs, and re-renders so e.g. the backlinks panel
@@ -152,7 +220,7 @@ impl JadeApp {
         self.tabs.set_autosave(None);
         for ix in 0..self.tabs.len() {
             if self.tabs[ix].dirty {
-                let _ = self.request_save(ix, cx);
+                let _ = self.request_save(ix, Notice::OncePerRun, cx);
             }
         }
         cx.notify();
@@ -160,18 +228,19 @@ impl JadeApp {
 
     /// A save that worked clears the tab's `dirty` unless it was edited since
     /// the text was taken (`tag` is its edit count then); one that failed
-    /// leaves it dirty and tells the user as often as `notice` says. Search
-    /// and backlink contexts read the disk, so they go stale only now. A
-    /// failure that a later save of the same note followed is passed over:
-    /// that one's result says whether the text is on disk. Returns whether
-    /// any save failed.
-    fn apply_outcomes(
+    /// leaves it dirty and tells the user once per run, or never when `notice`
+    /// says the caller will. Search and backlink contexts read the disk, so
+    /// they go stale only now. A failure that a later save of the same note
+    /// followed is passed over: that one's result says whether the text is on
+    /// disk. Returns the open notes whose save failed; a failed link rewrite
+    /// is told with the other rewrites instead.
+    pub(super) fn apply_outcomes(
         &mut self,
         outcomes: Vec<Outcome>,
         notice: Notice,
         cx: &mut Context<Self>,
-    ) -> bool {
-        let mut any_failed = false;
+    ) -> SaveFailure {
+        let mut failure = SaveFailure::default();
         let mut outcomes = outcomes.into_iter();
         while let Some(outcome) = outcomes.next() {
             let mut later = outcomes.as_slice().iter();
@@ -193,33 +262,30 @@ impl JadeApp {
                     }
                 }
                 Err(error) => {
-                    any_failed = true;
+                    let error = error.to_string();
                     if outcome.tag == REWRITE_TAG {
                         let name = outcome.path.file_stem().unwrap_or_default();
                         self.failed_rewrites
-                            .push((name.to_string_lossy().into_owned(), error.to_string()));
-                    }
-                    let Some(ix) = ix else { continue };
-                    if outcome.tag == REWRITE_TAG {
+                            .push((name.to_string_lossy().into_owned(), error));
                         // Told with the rest of the rewrites, not as a save.
-                        self.tabs[ix].dirty = true;
+                        if let Some(ix) = ix {
+                            self.tabs[ix].dirty = true;
+                        }
                         continue;
                     }
-                    let tab = &mut self.tabs[ix];
-                    tab.dirty = true;
-                    let told = std::mem::replace(&mut tab.save_failed, true);
-                    if notice == Notice::Always || !told {
-                        let title = self
-                            .vault
-                            .note(&tab.note_id)
-                            .map_or_else(|| tab.note_id.clone(), |note| note.title.clone());
-                        Self::tell_save_failed(title, error.to_string(), cx);
+                    let Some(ix) = ix else { continue };
+                    self.tabs[ix].dirty = true;
+                    let told = std::mem::replace(&mut self.tabs[ix].save_failed, true);
+                    let title = self.tab_title(ix);
+                    if notice == Notice::OncePerRun && !told {
+                        Self::tell_save_failed(vec![title.clone()], error.clone(), cx);
                     }
+                    failure.add(title, error);
                 }
             }
         }
         self.tell_failed_rewrites(cx);
-        any_failed
+        failure
     }
 
     /// Queues the rewrites that could not be handed to the writer for
@@ -250,8 +316,4 @@ impl JadeApp {
         let titles = failed.into_iter().map(|(title, _)| title).collect();
         Self::show_rewrites_failed(titles, error, cx);
     }
-}
-
-fn failed_to_result(failed: bool) -> Result<(), ()> {
-    if failed { Err(()) } else { Ok(()) }
 }
