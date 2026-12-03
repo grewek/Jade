@@ -1,22 +1,26 @@
 name: CI
 
-# `clippy`, `test` and `docs` cover the crates that build without GPUI's system
-# libraries (jade-core, jade-layout, jade-debug-protocol, jade-debug-cli).
-# `app` covers jade-app, which needs them. `fmt` covers everything. `fuzz` runs the fuzzer
-# against a release build of jade-app.
+# Minutes are scarce (#266): a pull request and a push to develop/main run only
+# `size`, `fmt` and `clippy` (which also runs `cargo check`). The full set
+# (`test`, `docs`, `app`, `fuzz`) runs only when started by hand (`workflow_dispatch`),
+# e.g. before a release; before a PR and before a review approves, the full set runs
+# locally (CLAUDE.md). `clippy` and `app` need GPUI's system libraries; `test` and `docs`
+# cover the crates that build without them (jade-core, jade-layout, jade-debug-protocol,
+# jade-debug-cli). `fuzz` runs the fuzzer against a release build of jade-app.
 #
 # The image is pinned: a newer one brings another Mesa, and with it another
 # lavapipe, which the acceptance catalog runs on. Raising it is its own PR,
-# with CI green.
+# with a hand-started full run (`workflow_dispatch`) green.
 
 on:
   pull_request:
     branches: [develop, main, "release/**", "hotfix/**"]
   push:
     branches: [develop, main]
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -44,15 +48,28 @@ jobs:
       # rustup installs it on first use.
       - run: cargo fmt --all --check
 
+  # One job for everything that needs jade-app: one system-library install, one
+  # cache. Tests and benches too: warnings in them piled up unseen (#217).
   clippy:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libvulkan-dev
       - uses: Swatinem/rust-cache@v2
-      # Tests and benches too: warnings in them piled up unseen (#217).
-      - run: cargo clippy -p jade-core -p jade-layout -p jade-debug-protocol -p jade-debug-cli --all-targets -- -D warnings
+      # First: the clippy steps below would rewrite a stale Cargo.lock silently, so
+      # only the first cargo command can catch it. `--all-targets` covers tests and benches.
+      - run: cargo check --locked --workspace --all-targets
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # The feature-gated code (socket, benches) has its own tests and imports.
+      - run: cargo clippy -p jade-app --all-targets --features debug-socket,bench-support -- -D warnings
 
   test:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +77,7 @@ jobs:
       - run: cargo test -p jade-core -p jade-layout -p jade-debug-protocol -p jade-debug-cli -- --test-threads=1
 
   docs:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     env:
       RUSTDOCFLAGS: -D warnings
@@ -69,6 +87,7 @@ jobs:
       - run: cargo doc --no-deps -p jade-core -p jade-layout -p jade-debug-protocol -p jade-debug-cli
 
   app:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -83,9 +102,6 @@ jobs:
             libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libvulkan-dev mesa-vulkan-drivers
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked -p jade-app
-      - run: cargo clippy -p jade-app --all-targets -- -D warnings
-      # The feature-gated code (socket, benches) has its own tests and imports.
-      - run: cargo clippy -p jade-app --all-targets --features debug-socket,bench-support -- -D warnings
       - run: cargo test -p jade-app -- --test-threads=1 --skip acceptance
       # Its own step, with the output: every scenario's result is in the log.
       - name: Acceptance catalog
@@ -106,6 +122,7 @@ jobs:
   # hang fails the job: the old rendering path has known findings, and frame
   # times on a shared runner say little. All findings are reported.
   fuzz:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
