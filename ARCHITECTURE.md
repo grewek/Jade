@@ -12,7 +12,7 @@ Rules and invariants: what must stay true, and the non-obvious traps. Not auto-l
 | `jade-core` | GPUI-free: vault, notes, link grammar (`link_scan`), math delimiters (`math_scan`), fence rules (`fence`), link resolution, rename, backlink context |
 | `jade-app` | the GPUI app: `app/` (window, tabs, sidebar, dialogs, search), `text_editor/`, `theme/`, `settings/`, `debug_server/` |
 | `jade-debug-protocol`, `jade-debug-cli` | the debug harness wire types and `jade-debug` |
-| `jade-layout` (planned, #141) | GPUI-free block tree, height map and geometry of the new rendering core |
+| `jade-layout` | GPUI-free layout core (#130): block tree, height map and geometry; grows from #141 |
 
 ## Notes and the vault
 

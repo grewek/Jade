@@ -1,0 +1,9 @@
+[package]
+name = "jade-layout"
+version = "0.201.0"
+edition = "2024"
+
+[dependencies]
+
+[lints]
+workspace = true
