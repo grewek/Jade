@@ -61,12 +61,12 @@ jobs:
             libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libvulkan-dev
       - uses: Swatinem/rust-cache@v2
+      # First: the clippy steps below would rewrite a stale Cargo.lock silently, so
+      # only the first cargo command can catch it. `--all-targets` covers tests and benches.
+      - run: cargo check --locked --workspace --all-targets
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # The feature-gated code (socket, benches) has its own tests and imports.
       - run: cargo clippy -p jade-app --all-targets --features debug-socket,bench-support -- -D warnings
-      # `--locked` fails on a Cargo.lock that is out of date, which clippy alone
-      # would update silently; `--all-targets` checks tests, benches and examples.
-      - run: cargo check --locked --workspace --all-targets
 
   test:
     if: github.event_name == 'workflow_dispatch'
