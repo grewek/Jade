@@ -1,7 +1,7 @@
 //! A failed save asks "close anyway or cancel" before text is dropped (#237).
 
 use super::save_failure_tests::{
-    SavesFail, close_dialog, dialog_open, is_dirty, open, type_into_open_note,
+    SavesFail, close_dialog, dialog_open, is_dirty, open, open_on_a_timer, type_into_open_note,
 };
 use super::tests::{open_app, three_note_vault};
 use gpui_kit::test::TestWindowExt;
@@ -197,7 +197,7 @@ fn a_failing_save_that_is_refused_twice_asks_both_times(cx: &mut TestAppContext)
 
     assert!(
         dialog_open(cx, window),
-        "escape is a cancel, and it asks again"
+        "closing the question is a cancel, and it asks again"
     );
     assert_eq!(tabs(cx, &app), ["A"]);
 }
@@ -211,4 +211,60 @@ fn several_failed_notes_are_named_in_one_title() {
     let (title, list) = super::dialogs::save_failed_words(&names[..1]);
     assert_eq!(title, "Could not save \"a\"");
     assert!(list.is_empty());
+}
+
+#[gpui_kit::test]
+fn a_save_pending_when_a_tab_is_closed_anyway_does_not_touch_the_reopened_tab(
+    cx: &mut TestAppContext,
+) {
+    let dir = three_note_vault();
+    let (window, app) = open_app(cx, dir.path().to_path_buf());
+    open(cx, window, "A");
+    // Every write fails, each after a message from `release`: the first goes
+    // at once (the close), the second waits for the timer.
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(gate);
+    app.update(cx, |app, _| {
+        app.vault.set_save_hooks(
+            Box::new(move |_, _| {
+                gate.lock().unwrap().recv().ok();
+                Err(std::io::Error::other("disk full"))
+            }),
+            || {},
+        );
+    });
+    type_into_open_note(cx, window, &app, "x");
+    release.send(()).unwrap();
+    close_tab_a(cx, window, &app);
+    assert!(dialog_open(cx, window));
+
+    // A save queued while the question is open fails after the answer.
+    cx.update_window(window, |_, _, cx| {
+        app.update(cx, |app, cx| {
+            app.request_save(0, super::tabs::Notice::Never, cx)
+        })
+    })
+    .unwrap()
+    .unwrap();
+    let timer = open_on_a_timer(release);
+    click(cx, window, "ok");
+    open(cx, window, "A");
+    app.update(cx, |app, cx| app.settle_saves(cx));
+
+    timer.join().unwrap();
+    assert!(!is_dirty(cx, &app, 0), "the late failure meets no new tab");
+}
+
+#[gpui_kit::test]
+fn a_second_close_request_while_asked_opens_no_second_question(cx: &mut TestAppContext) {
+    let (_dir, window, app, _fault) = failing_note_a(cx);
+
+    assert!(!ask_to_close(cx, window));
+    assert!(!ask_to_close(cx, window), "still refused");
+    click(cx, window, "cancel");
+    assert!(
+        !dialog_open(cx, window),
+        "one answer closes the only question"
+    );
+    assert_eq!(tabs(cx, &app), ["A"]);
 }

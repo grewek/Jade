@@ -109,6 +109,8 @@ pub(crate) struct JadeApp {
     /// Every tab was saved (or the user chose to lose it) when the window was
     /// asked to close, so the quit hook has nothing left to save.
     quit_checked: bool,
+    /// A "close anyway" question was opened; stale once no dialog is open.
+    asking: bool,
     pub(crate) error: Option<String>,
     /// Bumped whenever a note's text on disk or the set of notes changes;
     /// tells `backlink_cache` it is out of date.
@@ -206,7 +208,7 @@ impl JadeApp {
             _saves_task: saves_task,
             tabs: Tabs::new(),
             // A quit that does not come through the window (the harness's) has
-            // nobody to ask: the failure is told, as for the autosave.
+            // nobody to ask, and the app is going: a failed save is lost (#260).
             _quit_subscription: cx.on_app_quit(|this, cx| {
                 if !this.quit_checked {
                     let _ = this.persist_all_tabs(Notice::OncePerRun, cx);
@@ -214,6 +216,7 @@ impl JadeApp {
                 async {}
             }),
             quit_checked: false,
+            asking: false,
             error,
             sidebar_focus,
             collapsed_folders: Default::default(),

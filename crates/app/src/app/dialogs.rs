@@ -389,12 +389,14 @@ impl JadeApp {
     /// Asks whether to lose the text whose save failed or to go back to it.
     /// "Cancel" changes nothing; "Close anyway" does what the user asked for.
     pub(super) fn ask_close_anyway(
-        app: Entity<Self>,
+        &mut self,
         failure: SaveFailure,
         then: Closing,
         window: &mut Window,
-        cx: &mut App,
+        cx: &mut Context<Self>,
     ) {
+        self.asking = true;
+        let app = cx.entity();
         let (title, names) = save_failed_words(&failure.titles);
         let (ok_text, loss) = match then {
             Closing::Tab(_) => ("Close anyway", "closing the tab"),

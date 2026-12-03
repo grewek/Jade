@@ -301,7 +301,7 @@ impl JadeApp {
         if let Err(failure) = self.persist_tab(active, Notice::Never, cx) {
             let from = self.tabs[active].note_id.clone();
             let then = Closing::Replace { from, to: id };
-            return Self::ask_close_anyway(cx.entity(), failure, then, window, cx);
+            return self.ask_close_anyway(failure, then, window, cx);
         }
         self.show_in_tab(active, &id, window, cx);
     }
@@ -350,7 +350,7 @@ impl JadeApp {
         }
         if let Err(failure) = self.persist_tab(ix, Notice::Never, cx) {
             let then = Closing::Tab(self.tabs[ix].note_id.clone());
-            return Self::ask_close_anyway(cx.entity(), failure, then, window, cx);
+            return self.ask_close_anyway(failure, then, window, cx);
         }
         self.remove_tab(ix, window, cx);
     }
@@ -397,13 +397,17 @@ impl JadeApp {
     /// Asked when the window is to close (the one way to quit): saves every
     /// tab, and when a save fails asks instead of closing.
     pub(super) fn window_may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // One question at a time: another close request waits for the answer.
+        if self.asking && window.has_active_dialog(cx) {
+            return false;
+        }
         match self.persist_all_tabs(Notice::Never, cx) {
             Ok(()) => {
                 self.quit_checked = true;
                 true
             }
             Err(failure) => {
-                Self::ask_close_anyway(cx.entity(), failure, Closing::Quit, window, cx);
+                self.ask_close_anyway(failure, Closing::Quit, window, cx);
                 false
             }
         }

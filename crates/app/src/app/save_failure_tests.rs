@@ -229,7 +229,7 @@ fn hold_writes(
     open
 }
 
-fn open_on_a_timer(open: std::sync::mpsc::Sender<()>) -> std::thread::JoinHandle<()> {
+pub(super) fn open_on_a_timer(open: std::sync::mpsc::Sender<()>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(50));
         open.send(()).unwrap();
