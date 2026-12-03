@@ -5,7 +5,7 @@
 //! Run with `cargo bench -p jade-app --features bench-support --bench
 //! allocations`.
 
-use jade_app::bench_api::{Cache, Index, Links, Toggle};
+use jade_app::bench_api::{Cache, EditorBuffer, Index, Links, Toggle};
 use jade_app::headless::{AllocSnapshot, CountingAllocator, HeadlessApp, reset, snapshot};
 
 #[global_allocator]
@@ -117,6 +117,21 @@ fn link_table(report: &mut Report, stress: &str) {
     }
 }
 
+/// What a save hands the writer (#239): the text itself, shared, not copied.
+fn save_snapshot(report: &mut Report, stress: &str) {
+    let mut buffer = EditorBuffer::new(stress);
+    report.check("save snapshot (take and drop)", 0, || {
+        drop(buffer.snapshot());
+    });
+    // Typing once the writer has let go of it must not copy the text either.
+    buffer.set_cursor(middle_line_start(stress), false);
+    report.check("keystroke after a snapshot was dropped", 64, || {
+        drop(buffer.snapshot());
+        buffer.insert("x");
+        buffer.delete_backward();
+    });
+}
+
 fn fenwick(report: &mut Report, stress: &str) {
     let strides: Vec<i64> = stress
         .split_inclusive('\n')
@@ -178,6 +193,7 @@ fn main() {
     let mut report = Report { failures: 0 };
     cache_edits(&mut report, &stress);
     link_table(&mut report, &stress);
+    save_snapshot(&mut report, &stress);
     fenwick(&mut report, &stress);
     frames(&mut report, &stress);
     if report.failures > 0 {

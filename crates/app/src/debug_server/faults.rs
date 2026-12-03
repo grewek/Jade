@@ -2,8 +2,7 @@
 //! of the fuzzer's checks sees one (`DEBUG_HARNESS.md`). Like the rest of the
 //! module, not in a normal build.
 
-use std::borrow::Cow;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui_kit::{App, Entity, Window};
@@ -122,14 +121,14 @@ pub(super) fn edited(before: String) {
 }
 
 /// What a save of `text` writes.
-pub(crate) fn saved(text: &str) -> Cow<'_, str> {
+pub(crate) fn saved(text: Arc<String>) -> Arc<String> {
     let Ok(state) = STATE.lock() else {
-        return text.into();
+        return text;
     };
     match (state.armed, &state.before_last_edit) {
-        (Some(Fault::SaveAltered), _) => format!("{text}x").into(),
-        (Some(Fault::SaveStale), Some(before)) => before.clone().into(),
-        _ => text.into(),
+        (Some(Fault::SaveAltered), _) => Arc::new(format!("{text}x")),
+        (Some(Fault::SaveStale), Some(before)) => Arc::new(before.clone()),
+        _ => text,
     }
 }
 

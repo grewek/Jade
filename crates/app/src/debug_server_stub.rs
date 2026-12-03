@@ -3,8 +3,6 @@
 //! call sites in `app.rs` and `text_editor/` stay free of `#[cfg]`. Same
 //! names, no behavior.
 
-use std::borrow::Cow;
-
 use gpui_kit::{App, Entity};
 
 use crate::JadeApp;
@@ -22,10 +20,10 @@ pub(crate) mod claim {
 }
 
 pub(crate) mod faults {
-    use super::Cow;
+    use std::sync::Arc;
 
-    pub(crate) fn saved(text: &str) -> Cow<'_, str> {
-        Cow::Borrowed(text)
+    pub(crate) fn saved(text: Arc<String>) -> Arc<String> {
+        text
     }
 
     pub(crate) fn save_error() -> Option<std::io::Error> {
