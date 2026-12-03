@@ -15,7 +15,7 @@ mod writer;
 pub use context::{LinkContext, SourceContexts};
 pub use links::{WikiLink, extract_wikilinks};
 pub use note::Note;
-pub use rename::Renamed;
+pub use rename::{REWRITE_TAG, Renamed};
 pub use resolve::{Destination, image_file, percent_decode, split_fragment};
 pub use vault::{SearchTarget, Vault, search_targets};
 pub use writer::{Outcome, WriteFn};

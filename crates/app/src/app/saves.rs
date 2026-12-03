@@ -190,7 +190,13 @@ impl JadeApp {
                 }
                 Err(error) => {
                     any_failed = true;
-                    let Some(ix) = ix else { continue };
+                    let Some(ix) = ix else {
+                        // A write nobody has open: a rename's rewrite (#243).
+                        let name = outcome.path.file_stem().unwrap_or_default();
+                        let title = name.to_string_lossy().into_owned();
+                        Self::tell_save_failed(title, error.to_string(), cx);
+                        continue;
+                    };
                     let tab = &mut self.tabs[ix];
                     tab.dirty = true;
                     let told = std::mem::replace(&mut tab.save_failed, true);

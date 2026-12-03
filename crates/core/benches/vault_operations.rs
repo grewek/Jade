@@ -177,22 +177,46 @@ fn bench_search_snapshot(c: &mut Criterion) {
     });
 }
 
+/// 200 notes of one link each, as in the report (#243).
+fn one_line_vault() -> (TempDir, Vault) {
+    let dir = tempfile::tempdir().unwrap();
+    for i in 0..200 {
+        std::fs::write(dir.path().join(format!("Link {i}.md")), "see [[Target]]").unwrap();
+    }
+    std::fs::write(dir.path().join("Target.md"), "target").unwrap();
+    let vault = Vault::open(dir.path()).unwrap();
+    (dir, vault)
+}
+
 /// A rename reads every note once and rewrites each one linking to the
 /// renamed note; the synthetic notes all link to `Note 0`, so every one does.
+/// Times what the main thread pays: the call, not the writer finishing
+/// (#243). Run with `TMPDIR` on a real disk: a tmpfs hides the flush.
 fn bench_rename(c: &mut Criterion) {
     let mut group = c.benchmark_group("Vault::rename_note_updating_links");
     group.sample_size(10);
+    let mut fixtures = vec![("200_notes/one_line".to_string(), "Target", one_line_vault())];
     for &(label, words) in SIZES {
-        let (_dir, mut vault) = vault_with_notes(200, words);
-        let mut name = "Note 0".to_string();
+        let fixture = vault_with_notes(200, words);
+        fixtures.push((format!("200_notes/{label}"), "Note 0", fixture));
+    }
+    for (label, first, (_dir, mut vault)) in fixtures {
+        let mut name = first.to_string();
         let mut flip = false;
-        group.bench_function(format!("200_notes/{label}"), |b| {
-            b.iter(|| {
-                flip = !flip;
-                let next = if flip { "Renamed" } else { "Note 0" };
-                let done = vault.rename_note_updating_links(&name, next).unwrap();
-                name = done.new_id;
-                done.rewritten.len()
+        group.bench_function(label, |b| {
+            b.iter_custom(|iterations| {
+                let mut spent = std::time::Duration::ZERO;
+                for _ in 0..iterations {
+                    flip = !flip;
+                    let next = if flip { "Renamed" } else { first };
+                    let start = std::time::Instant::now();
+                    let done = vault.rename_note_updating_links(&name, next).unwrap();
+                    spent += start.elapsed();
+                    assert!(done.failed.is_empty());
+                    name = done.new_id;
+                    vault.wait_for_saves();
+                }
+                spent
             })
         });
     }
