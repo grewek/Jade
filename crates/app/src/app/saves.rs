@@ -88,7 +88,7 @@ impl JadeApp {
     }
 
     /// Hands the tab's text to the writer. Takes the one copy a save costs
-    /// (#239) and updates the vault's cached links at once.
+    /// (#239); the vault's links follow once the writer has scanned it.
     pub(super) fn request_save(&mut self, ix: usize, cx: &mut Context<Self>) -> Result<(), ()> {
         let tab = &self.tabs[ix];
         let text = debug_server::faults::saved(tab.editor.read(cx).buffer().text()).into_owned();

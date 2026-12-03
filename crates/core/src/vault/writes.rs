@@ -1,10 +1,10 @@
 //! A vault's saves: requested on the main thread, written by the writer
-//! thread (#238). The cached links follow the request, not the disk.
+//! thread (#238). The cached links follow the write: the writer scans the text it
+//! wrote, and the main thread applies the scan.
 
 use std::path::Path;
 
 use super::{Vault, not_found};
-use crate::links::link_targets;
 use crate::note::Note;
 use crate::writer::{Outcome, WriteFn, Writer};
 
@@ -39,8 +39,9 @@ impl Vault {
         self.saves.hooks = Some((write, Box::new(on_done)));
     }
 
-    /// Queues `text` as the note's content and refreshes its cached wikilinks
-    /// from it at once. `tag` comes back with the [`Outcome`].
+    /// Queues `text` as the note's content. The writer scans it for links once
+    /// it is written; they reach the cache by [`Self::take_save_outcomes`], in request
+    /// order. `tag` comes back with the [`Outcome`].
     pub fn request_save(&mut self, id: &str, text: String, tag: u64) -> std::io::Result<()> {
         self.queue_save(id, text, tag).map(drop)
     }
@@ -53,8 +54,6 @@ impl Vault {
             .ok_or_else(|| not_found(id))?
             .path
             .clone();
-        self.backlink_index.take();
-        self.wikilinks.insert(id.to_string(), link_targets(&text));
         if self.saves.writer.is_none() {
             let (write, on_done) = self
                 .saves
@@ -69,10 +68,30 @@ impl Vault {
         Ok(writer.submit(path, text, tag))
     }
 
-    /// Blocks until every queued save is written. The outcomes stay for
-    /// [`Self::take_save_outcomes`].
-    pub fn wait_for_saves(&self) {
+    /// Blocks until every queued save is written and scanned, and applies the
+    /// links. The outcomes stay for [`Self::take_save_outcomes`].
+    pub fn wait_for_saves(&mut self) {
+        self.wait_until_saved();
+        self.apply_scans();
+    }
+
+    /// [`Self::wait_for_saves`] for a reader of the files only, not the links.
+    pub(crate) fn wait_until_saved(&self) {
         self.saves.wait_idle();
+    }
+
+    /// Moves the links the writer has scanned into the cache and drops the
+    /// backlink index. Call before reading `wikilinks` after a wait, and
+    /// before notes move. Scans of a note that is gone are dropped.
+    pub(super) fn apply_scans(&mut self) {
+        let scans = self.saves.writer.as_ref().map(Writer::take_scans);
+        for scan in scans.into_iter().flatten() {
+            let id = self.notes.values().find(|n| n.path == scan.path);
+            if let Some(id) = id.map(|n| n.id.clone()) {
+                self.wikilinks.insert(id, scan.links);
+                self.backlink_index.take();
+            }
+        }
     }
 
     /// Blocks until the note's queued save, if any, is written.
@@ -83,14 +102,16 @@ impl Vault {
     }
 
     /// The saves that finished since the last call, of one note or of all.
-    pub fn take_save_outcomes(&self, id: Option<&str>) -> Vec<Outcome> {
-        let path = id
-            .and_then(|id| self.notes.get(id))
-            .map(|n| n.path.as_path());
-        match (&self.saves.writer, id.is_some() == path.is_some()) {
-            (Some(writer), true) => writer.take_done(path),
+    pub fn take_save_outcomes(&mut self, id: Option<&str>) -> Vec<Outcome> {
+        let path = id.and_then(|id| self.notes.get(id)).map(|n| n.path.clone());
+        let taken = match (&self.saves.writer, id.is_some() == path.is_some()) {
+            (Some(writer), true) => writer.take_done(path.as_deref()),
             _ => Vec::new(),
-        }
+        };
+        // After taking: a save's scan is queued with its outcome, so every
+        // outcome taken has its links applied here.
+        self.apply_scans();
+        taken
     }
 
     /// Writes `text` and waits for it: for callers with nothing else to do.
@@ -100,6 +121,7 @@ impl Vault {
         self.wait_for_save_of(id);
         let request = self.queue_save(id, text.to_string(), 0)?;
         self.wait_for_save_of(id);
+        self.apply_scans();
         let writer = self.saves.writer.as_ref();
         match writer.and_then(|writer| writer.take_request(request)) {
             Some(outcome) => outcome.result,
@@ -171,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn a_request_does_not_wait_for_the_disk_but_the_links_follow_at_once() {
+    fn a_request_neither_waits_for_the_disk_nor_scans_and_the_links_follow_the_write() {
         let dir = temp_vault();
         std::fs::write(dir.path().join("A.md"), "old").unwrap();
         std::fs::write(dir.path().join("B.md"), "b").unwrap();
@@ -183,13 +205,81 @@ mod tests {
             std::fs::read_to_string(dir.path().join("A.md")).unwrap(),
             "old"
         );
-        assert_eq!(vault.backlinks().get("B"), Some(&vec!["A".to_string()]));
+        assert!(!vault.backlinks().contains_key("B"), "not scanned yet");
         open.send(()).unwrap();
         vault.wait_for_saves();
         assert_eq!(
             std::fs::read_to_string(dir.path().join("A.md")).unwrap(),
             "links to [[B]]"
         );
+        assert_eq!(vault.backlinks().get("B"), Some(&vec!["A".to_string()]));
+    }
+
+    #[test]
+    fn taking_the_outcomes_applies_the_links_of_the_finished_saves() {
+        let dir = temp_vault();
+        std::fs::write(dir.path().join("A.md"), "old").unwrap();
+        std::fs::write(dir.path().join("B.md"), "b").unwrap();
+        let (mut vault, open) = held_vault(dir.path());
+        vault.request_save("A", "[[B]]".into(), 1).unwrap();
+        open.send(()).unwrap();
+        vault.wait_for_save_of("A");
+
+        assert_eq!(vault.take_save_outcomes(None).len(), 1);
+
+        assert_eq!(vault.backlinks().get("B"), Some(&vec!["A".to_string()]));
+    }
+
+    #[test]
+    fn renaming_the_note_right_after_its_save_keeps_its_new_links() {
+        let dir = temp_vault();
+        std::fs::write(dir.path().join("A.md"), "old").unwrap();
+        std::fs::write(dir.path().join("B.md"), "b").unwrap();
+        let (mut vault, open) = held_vault(dir.path());
+        vault.request_save("A", "see [[B]]".into(), 1).unwrap();
+        open.send(()).unwrap();
+
+        let new_id = vault.rename_note("A", "Z").unwrap();
+
+        assert_eq!(vault.backlinks().get("B"), Some(&vec![new_id]));
+    }
+
+    #[test]
+    fn two_saves_in_a_row_end_with_the_links_of_the_second_text() {
+        let dir = temp_vault();
+        for name in ["A", "B", "C"] {
+            std::fs::write(dir.path().join(format!("{name}.md")), "x").unwrap();
+        }
+        let (mut vault, open) = held_vault(dir.path());
+        vault.request_save("A", "[[B]]".into(), 1).unwrap();
+        vault.request_save("A", "[[C]]".into(), 2).unwrap();
+        (0..2).for_each(|_| open.send(()).unwrap());
+
+        vault.wait_for_saves();
+
+        assert!(!vault.backlinks().contains_key("B"));
+        assert_eq!(vault.backlinks().get("C"), Some(&vec!["A".to_string()]));
+    }
+
+    #[test]
+    fn a_rename_right_after_a_save_that_adds_a_link_sees_the_link() {
+        let dir = temp_vault();
+        std::fs::write(dir.path().join("A.md"), "old").unwrap();
+        std::fs::write(dir.path().join("B.md"), "b").unwrap();
+        let (mut vault, open) = held_vault(dir.path());
+        vault.request_save("A", "see [[B]]".into(), 1).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            open.send(()).unwrap();
+        });
+
+        let new_id = vault.rename_note_updating_links("B", "C").unwrap();
+
+        release.join().unwrap();
+        assert_eq!(new_id.new_id, "C");
+        let text = std::fs::read_to_string(dir.path().join("A.md")).unwrap();
+        assert_eq!(text, "see [[C]]");
+        assert_eq!(vault.backlinks().get("C"), Some(&vec!["A".to_string()]));
     }
 
     #[test]

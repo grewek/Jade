@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
+use crate::links::link_targets;
+
 /// What became of one save. `tag` is the caller's, to tell which text was
 /// written; a save replaced by a newer one before it started gets none.
 #[derive(Debug)]
@@ -44,6 +46,13 @@ impl Save {
     }
 }
 
+/// The link targets of a text that was written, scanned by the writer from the
+/// copy it holds (#242).
+pub struct Scan {
+    pub path: PathBuf,
+    pub links: Box<[Box<str>]>,
+}
+
 struct Job {
     save: Save,
     text: String,
@@ -55,6 +64,8 @@ struct State {
     running: Option<Save>,
     requests: u64,
     done: Vec<Outcome>,
+    /// In request order: the writer is one thread.
+    scans: Vec<Scan>,
     dead: bool,
     closing: bool,
 }
@@ -189,6 +200,12 @@ impl Writer {
         taken
     }
 
+    /// The scans that finished since the last call, oldest first. A save
+    /// counts as pending until its scan is here, so a barrier never misses one.
+    pub fn take_scans(&self) -> Vec<Scan> {
+        std::mem::take(&mut self.shared.lock().scans)
+    }
+
     /// The outcome of one request, if it has finished.
     pub fn take_request(&self, request: u64) -> Option<Outcome> {
         let mut state = self.shared.lock();
@@ -238,8 +255,17 @@ fn run(shared: &Arc<Shared>, write: &WriteFn) {
             }
         };
         let result = write(&path, &text);
+        // After the write, off the main thread, from the copy already held.
+        let links = result.is_ok().then(|| link_targets(&text));
+        drop(text);
         {
             let mut state = shared.lock();
+            if let Some(links) = links {
+                state.scans.push(Scan {
+                    path: path.clone(),
+                    links,
+                });
+            }
             if let Some(save) = state.running.take() {
                 state.done.push(save.finish(result));
             }
@@ -351,6 +377,32 @@ mod tests {
         let lost: Vec<_> = done.iter().map(|o| (o.path.clone(), o.tag)).collect();
         assert_eq!(lost, [(path("a"), 1), (path("b"), 2), (path("c"), 3)]);
         assert!(done.iter().all(|o| o.result.is_err()));
+    }
+
+    #[test]
+    fn a_written_text_is_scanned_in_request_order() {
+        let (writer, open, _log) = held();
+        writer.submit(path("a"), "[[one]]".into(), 1);
+        writer.submit(path("b"), "[[two]]".into(), 2);
+        assert!(writer.take_scans().is_empty(), "nothing written yet");
+        open.send(()).unwrap();
+        open.send(()).unwrap();
+        writer.wait_idle();
+        let scans = writer.take_scans();
+        let seen: Vec<_> = scans
+            .iter()
+            .map(|s| (s.path.clone(), &*s.links[0]))
+            .collect();
+        assert_eq!(seen, [(path("a"), "one"), (path("b"), "two")]);
+    }
+
+    #[test]
+    fn a_failed_write_is_not_scanned() {
+        let write: WriteFn = Box::new(|_, _| Err(io::Error::other("disk full")));
+        let writer = Writer::new(write, || {}).unwrap();
+        writer.submit(path("a"), "[[x]]".into(), 1);
+        writer.wait_idle();
+        assert!(writer.take_scans().is_empty());
     }
 
     #[test]

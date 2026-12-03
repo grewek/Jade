@@ -264,6 +264,7 @@ impl Vault {
     /// write one back.
     fn notes_changed(&mut self) {
         self.saves.wait_idle();
+        self.apply_scans();
         self.forget_derived();
     }
 

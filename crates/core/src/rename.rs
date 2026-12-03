@@ -121,7 +121,7 @@ impl Vault {
         &self,
         mut edits_for: impl FnMut(&str, &str) -> Vec<(Range<usize>, String)>,
     ) -> Vec<(String, String)> {
-        self.wait_for_saves();
+        self.wait_until_saved();
         let mut plan = Vec::new();
         let mut text = String::new();
         for note in self.notes.values() {
