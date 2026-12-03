@@ -34,8 +34,24 @@ pub struct Renamed {
     /// write, and a caller holding its text must reload it. A write that
     /// fails comes back as a failed [`crate::Outcome`] tagged [`REWRITE_TAG`].
     pub rewritten: Vec<String>,
+    /// The new text of each rewritten note, the one the writer holds: a
+    /// caller with the note open takes it from here instead of waiting for
+    /// the disk. Sorted like `rewritten`.
+    pub texts: Vec<(String, Arc<String>)>,
     /// Notes that needed a rewrite but whose save could not be queued.
     pub failed: Vec<String>,
+}
+
+impl Renamed {
+    fn new(new_id: String, texts: Vec<(String, Arc<String>)>, failed: Vec<String>) -> Self {
+        let rewritten = texts.iter().map(|(id, _)| id.clone()).collect();
+        Self {
+            new_id,
+            rewritten,
+            texts,
+            failed,
+        }
+    }
 }
 
 impl Vault {
@@ -55,13 +71,9 @@ impl Vault {
             self.plan_rewrites(|from, line| note_line_edits(self, from, line, id, dir, &title));
         let new_id = self.rename_note_to(id, &title)?;
 
-        let (rewritten, failed) =
+        let (texts, failed) =
             self.queue_rewrites(plan, |old| if old == id { new_id.clone() } else { old });
-        Ok(Renamed {
-            new_id,
-            rewritten,
-            failed,
-        })
+        Ok(Renamed::new(new_id, texts, failed))
     }
 
     /// Renames a folder like [`Vault::rename_folder`], then rewrites the links
@@ -88,41 +100,38 @@ impl Vault {
         let new_id = self.rename_folder_to(id, &name)?;
 
         let old_prefix = format!("{id}/");
-        let (rewritten, failed) =
+        let (texts, failed) =
             self.queue_rewrites(plan, |old| match old.strip_prefix(&old_prefix) {
                 Some(rest) => format!("{new_id}/{rest}"),
                 None => old,
             });
-        Ok(Renamed {
-            new_id,
-            rewritten,
-            failed,
-        })
+        Ok(Renamed::new(new_id, texts, failed))
     }
 
     /// Hands each planned text to the writer under the note's id after the
     /// move (`moved` maps the old id) and returns without waiting for the
     /// disk (#243). The rename was a barrier, so nothing older is queued to
     /// land over these; the outcomes come back through
-    /// [`Vault::take_save_outcomes`] like any save's. Returns the sorted ids
-    /// queued and those that could not be.
+    /// [`Vault::take_save_outcomes`] like any save's. Returns the queued
+    /// ids with their texts, sorted, and the ids that could not be queued.
     fn queue_rewrites(
         &mut self,
         plan: Vec<(String, String)>,
         moved: impl Fn(String) -> String,
-    ) -> (Vec<String>, Vec<String>) {
-        let mut rewritten = Vec::with_capacity(plan.len());
+    ) -> (Vec<(String, Arc<String>)>, Vec<String>) {
+        let mut texts = Vec::with_capacity(plan.len());
         let mut failed = Vec::new();
         for (old_id, text) in plan {
             let now = moved(old_id);
-            match self.request_save(&now, Arc::new(text), REWRITE_TAG) {
-                Ok(()) => rewritten.push(now),
+            let text = Arc::new(text);
+            match self.request_save(&now, Arc::clone(&text), REWRITE_TAG) {
+                Ok(()) => texts.push((now, text)),
                 Err(_) => failed.push(now),
             }
         }
-        rewritten.sort_unstable();
+        texts.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         failed.sort_unstable();
-        (rewritten, failed)
+        (texts, failed)
     }
 
     /// Each note with at least one link `edits_for(note_id, line)` wants

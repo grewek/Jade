@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Poll, Waker};
 
-use jade_core::{Note, Outcome, Vault};
+use jade_core::{Note, Outcome, REWRITE_TAG, Vault};
 
 use super::tabs::Notice;
 use super::*;
@@ -93,6 +93,10 @@ impl JadeApp {
         let tab = &self.tabs[ix];
         let text = debug_server::faults::saved(tab.editor.read(cx).buffer().snapshot());
         let (id, tag) = (tab.note_id.clone(), tab.edits);
+        debug_assert_ne!(
+            tag, REWRITE_TAG,
+            "a tab's edit count is never a rewrite's tag"
+        );
         match self.vault.request_save(&id, text, tag) {
             Ok(()) => {
                 self.content_generation += 1;
@@ -168,6 +172,7 @@ impl JadeApp {
         cx: &mut Context<Self>,
     ) -> bool {
         let mut any_failed = false;
+        let mut rewrites: Vec<(String, String)> = Vec::new();
         let mut outcomes = outcomes.into_iter();
         while let Some(outcome) = outcomes.next() {
             let mut later = outcomes.as_slice().iter();
@@ -190,13 +195,16 @@ impl JadeApp {
                 }
                 Err(error) => {
                     any_failed = true;
-                    let Some(ix) = ix else {
-                        // A write nobody has open: a rename's rewrite (#243).
+                    if outcome.tag == REWRITE_TAG {
                         let name = outcome.path.file_stem().unwrap_or_default();
-                        let title = name.to_string_lossy().into_owned();
-                        Self::tell_save_failed(title, error.to_string(), cx);
+                        rewrites.push((name.to_string_lossy().into_owned(), error.to_string()));
+                    }
+                    let Some(ix) = ix else { continue };
+                    if outcome.tag == REWRITE_TAG {
+                        // Told with the rest of the rewrites, not as a save.
+                        self.tabs[ix].dirty = true;
                         continue;
-                    };
+                    }
                     let tab = &mut self.tabs[ix];
                     tab.dirty = true;
                     let told = std::mem::replace(&mut tab.save_failed, true);
@@ -210,7 +218,34 @@ impl JadeApp {
                 }
             }
         }
+        if let Some((_, error)) = rewrites.first().cloned() {
+            let titles = rewrites.into_iter().map(|(title, _)| title).collect();
+            self.tell_rewrites_failed_with(titles, &error, cx);
+        }
         any_failed
+    }
+
+    /// Tells about failed rewrites of a rename, once per rename.
+    pub(super) fn tell_rewrites_failed(
+        &mut self,
+        ids: &[String],
+        error: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if !ids.is_empty() {
+            self.tell_rewrites_failed_with(ids.to_vec(), error, cx);
+        }
+    }
+
+    fn tell_rewrites_failed_with(
+        &mut self,
+        titles: Vec<String>,
+        error: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if !std::mem::replace(&mut self.rewrite_failure_told, true) {
+            Self::show_rewrites_failed(titles, error.to_string(), cx);
+        }
     }
 }
 

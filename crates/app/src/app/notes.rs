@@ -54,6 +54,7 @@ impl JadeApp {
         let Ok(renamed) = self.vault.rename_note_updating_links(id, new_title) else {
             return;
         };
+        self.rewrite_failure_told = false;
         self.search.mark_stale();
         // The renamed note moved; each other rewritten note changed on disk
         // under its open tab, so both are reloaded.
@@ -65,9 +66,11 @@ impl JadeApp {
                     renamed.rewritten.iter().find(|n| *n == old).cloned()
                 }
             },
+            &renamed.texts,
             window,
             cx,
         );
+        self.tell_rewrites_failed(&renamed.failed, "could not be queued", cx);
         self.refresh_links(cx);
     }
 
@@ -98,6 +101,7 @@ impl JadeApp {
         let Ok(renamed) = self.vault.rename_folder_updating_links(id, new_name) else {
             return;
         };
+        self.rewrite_failure_told = false;
         let new_id = renamed.new_id;
         self.search.mark_stale();
 
@@ -113,9 +117,11 @@ impl JadeApp {
                 Some(rest) => Some(format!("{new_id}/{rest}")),
                 None => renamed.rewritten.iter().find(|n| *n == old).cloned(),
             },
+            &renamed.texts,
             window,
             cx,
         );
+        self.tell_rewrites_failed(&renamed.failed, "could not be queued", cx);
         self.refresh_links(cx);
     }
 
