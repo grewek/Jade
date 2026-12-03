@@ -1,5 +1,6 @@
 //! A vault's saves: requested on the main thread, written by the writer
-//! thread (#238). The cached links follow the request, not the disk.
+//! thread (#238). The cached links follow the write: the writer scans the text it
+//! wrote, and the main thread applies the scan.
 
 use std::path::Path;
 
@@ -102,14 +103,15 @@ impl Vault {
 
     /// The saves that finished since the last call, of one note or of all.
     pub fn take_save_outcomes(&mut self, id: Option<&str>) -> Vec<Outcome> {
-        self.apply_scans();
-        let path = id
-            .and_then(|id| self.notes.get(id))
-            .map(|n| n.path.as_path());
-        match (&self.saves.writer, id.is_some() == path.is_some()) {
-            (Some(writer), true) => writer.take_done(path),
+        let path = id.and_then(|id| self.notes.get(id)).map(|n| n.path.clone());
+        let taken = match (&self.saves.writer, id.is_some() == path.is_some()) {
+            (Some(writer), true) => writer.take_done(path.as_deref()),
             _ => Vec::new(),
-        }
+        };
+        // After taking: a save's scan is queued with its outcome, so every
+        // outcome taken has its links applied here.
+        self.apply_scans();
+        taken
     }
 
     /// Writes `text` and waits for it: for callers with nothing else to do.
@@ -226,6 +228,20 @@ mod tests {
         assert_eq!(vault.take_save_outcomes(None).len(), 1);
 
         assert_eq!(vault.backlinks().get("B"), Some(&vec!["A".to_string()]));
+    }
+
+    #[test]
+    fn renaming_the_note_right_after_its_save_keeps_its_new_links() {
+        let dir = temp_vault();
+        std::fs::write(dir.path().join("A.md"), "old").unwrap();
+        std::fs::write(dir.path().join("B.md"), "b").unwrap();
+        let (mut vault, open) = held_vault(dir.path());
+        vault.request_save("A", "see [[B]]".into(), 1).unwrap();
+        open.send(()).unwrap();
+
+        let new_id = vault.rename_note("A", "Z").unwrap();
+
+        assert_eq!(vault.backlinks().get("B"), Some(&vec![new_id]));
     }
 
     #[test]

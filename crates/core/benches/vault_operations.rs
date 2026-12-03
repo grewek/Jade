@@ -117,6 +117,10 @@ fn bench_collect_save(c: &mut Criterion) {
     };
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("Stress.md"), &text).unwrap();
+    // Many notes, so the lookup of a scan's note is measured too.
+    for i in 0..1_000 {
+        std::fs::write(dir.path().join(format!("Note {i}.md")), "[[Stress]]").unwrap();
+    }
     let mut vault = Vault::open(dir.path()).unwrap();
     let mut group = c.benchmark_group("Vault::take_save_outcomes");
     group.sample_size(20);
