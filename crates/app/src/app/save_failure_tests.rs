@@ -7,10 +7,10 @@ use gpui_kit::{AnyWindowHandle, AppContext, Entity, Focusable, TestAppContext};
 use jade_debug_protocol::Fault;
 
 /// Makes every save fail until dropped.
-struct SavesFail;
+pub(super) struct SavesFail;
 
 impl SavesFail {
-    fn arm() -> Self {
+    pub(super) fn arm() -> Self {
         crate::debug_server::faults::arm(Fault::SaveFails);
         Self
     }
@@ -22,7 +22,7 @@ impl Drop for SavesFail {
     }
 }
 
-fn type_into_open_note(
+pub(super) fn type_into_open_note(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
     app: &Entity<super::JadeApp>,
@@ -38,7 +38,7 @@ fn type_into_open_note(
     .unwrap();
 }
 
-fn open(cx: &mut TestAppContext, window: AnyWindowHandle, note: &str) {
+pub(super) fn open(cx: &mut TestAppContext, window: AnyWindowHandle, note: &str) {
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         window.click(note.to_string(), cx);
@@ -54,18 +54,18 @@ pub(super) fn autosave(cx: &mut TestAppContext, app: &Entity<super::JadeApp>) {
     app.update(cx, |app, cx| app.settle_saves(cx));
 }
 
-fn dialog_open(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
+pub(super) fn dialog_open(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
     cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
         .unwrap()
 }
 
-fn close_dialog(cx: &mut TestAppContext, window: AnyWindowHandle) {
+pub(super) fn close_dialog(cx: &mut TestAppContext, window: AnyWindowHandle) {
     cx.update_window(window, |_, window, cx| window.close_dialog(cx))
         .unwrap();
     cx.run_until_parked();
 }
 
-fn is_dirty(cx: &mut TestAppContext, app: &Entity<super::JadeApp>, ix: usize) -> bool {
+pub(super) fn is_dirty(cx: &mut TestAppContext, app: &Entity<super::JadeApp>, ix: usize) -> bool {
     cx.update(|cx| app.read(cx).tabs[ix].dirty)
 }
 

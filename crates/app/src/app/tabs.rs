@@ -25,8 +25,8 @@ pub(crate) struct Tab {
 pub(super) enum Notice {
     /// Once per run of failures: for the autosave, which fails on every edit.
     OncePerRun,
-    /// Every time: for an action the failure refuses, which must say why.
-    Always,
+    /// Never: for an action the failure refuses; it says why itself.
+    Never,
 }
 
 /// The open notes, at most one tab per note, and which one is shown. The list
@@ -297,14 +297,21 @@ impl JadeApp {
         // Save the outgoing note ourselves before replacing its editor: an
         // `EditorEvent::Changed` from the last keystroke could still be queued, and
         // without this, switching notes right after typing would drop it.
-        // A note whose save failed stays open: replacing it would drop its text.
-        if self.persist_tab(active, Notice::Always, cx).is_err() {
-            return;
+        // A note whose save failed stays open unless the user gives up its text.
+        if let Err(failure) = self.persist_tab(active, Notice::Never, cx) {
+            let from = self.tabs[active].note_id.clone();
+            let then = Closing::Replace { from, to: id };
+            return Self::ask_close_anyway(cx.entity(), failure, then, window, cx);
         }
-        let Some(tab) = self.new_tab(&id, window, cx) else {
+        self.show_in_tab(active, &id, window, cx);
+    }
+
+    /// Replaces the note of tab `ix` by `id`, unless `id` cannot be read.
+    fn show_in_tab(&mut self, ix: usize, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.new_tab(id, window, cx) else {
             return;
         };
-        self.tabs[active] = tab;
+        self.tabs[ix] = tab;
         self.focus_active_editor(window, cx);
         cx.notify();
     }
@@ -335,21 +342,71 @@ impl JadeApp {
         cx.notify();
     }
 
-    /// Saves the tab's note, then closes it.
+    /// Saves the tab's note, then closes it. When the save fails, asks whether
+    /// to close it anyway.
     pub(super) fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix >= self.tabs.len() {
             return;
         }
-        // Interim (#237): a failed save keeps the tab open, so nothing is dropped.
-        if self.persist_tab(ix, Notice::Always, cx).is_err() {
-            return;
+        if let Err(failure) = self.persist_tab(ix, Notice::Never, cx) {
+            let then = Closing::Tab(self.tabs[ix].note_id.clone());
+            return Self::ask_close_anyway(cx.entity(), failure, then, window, cx);
         }
+        self.remove_tab(ix, window, cx);
+    }
+
+    fn remove_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let was_active = self.tabs.active_index() == Some(ix);
         self.tabs.remove(ix);
         if was_active {
             self.focus_active_editor(window, cx);
         }
         cx.notify();
+    }
+
+    /// The user chose to lose the text of the notes whose save failed. A tab
+    /// is dropped only after its note's pending saves were waited for, so a
+    /// late result never meets a new tab of the same note (#248).
+    pub(super) fn close_anyway(
+        &mut self,
+        then: Closing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (id, to) = match then {
+            Closing::Tab(id) => (id, None),
+            Closing::Replace { from, to } => (from, Some(to)),
+            Closing::Quit => {
+                self.quit_checked = true;
+                return window.remove_window();
+            }
+        };
+        let Some(ix) = self.tab_of(&id) else { return };
+        self.vault.wait_for_save_of(&id);
+        let outcomes = self.vault.take_save_outcomes(Some(&id));
+        self.apply_outcomes(outcomes, Notice::Never, cx);
+        match to {
+            None => self.remove_tab(ix, window, cx),
+            Some(to) => match self.tab_of(&to) {
+                Some(open) => self.activate_tab(open, window, cx),
+                None => self.show_in_tab(ix, &to, window, cx),
+            },
+        }
+    }
+
+    /// Asked when the window is to close (the one way to quit): saves every
+    /// tab, and when a save fails asks instead of closing.
+    pub(super) fn window_may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match self.persist_all_tabs(Notice::Never, cx) {
+            Ok(()) => {
+                self.quit_checked = true;
+                true
+            }
+            Err(failure) => {
+                Self::ask_close_anyway(cx.entity(), failure, Closing::Quit, window, cx);
+                false
+            }
+        }
     }
 
     pub(super) fn note_changed(&mut self, editor: EntityId, cx: &mut Context<Self>) {

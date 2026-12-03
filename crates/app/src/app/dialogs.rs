@@ -363,10 +363,11 @@ impl JadeApp {
         });
     }
 
-    /// Tells the user that saving `title` failed. There is no window at the
+    /// Tells the user that saving `titles` failed. There is no window at the
     /// call site (an autosave runs from a timer), so the dialog opens from a
     /// task, in the window that is there.
-    pub(super) fn tell_save_failed(title: String, error: String, cx: &mut Context<Self>) {
+    pub(super) fn tell_save_failed(titles: Vec<String>, error: String, cx: &mut Context<Self>) {
+        let (title, names) = save_failed_words(&titles);
         cx.spawn(async move |_, cx| {
             cx.update(|cx| {
                 let Some(window) = cx.windows().into_iter().next() else {
@@ -374,12 +375,10 @@ impl JadeApp {
                 };
                 let _ = window.update(cx, |_, window, cx| {
                     window.open_alert_dialog(cx, move |alert, _window, _cx| {
-                        alert
-                            .title(format!("Could not save \"{title}\""))
-                            .description(format!(
-                                "{error}. The text stays open in the editor and is saved \
-                                 again with your next change."
-                            ))
+                        alert.title(title.clone()).description(format!(
+                            "{error}.{names} The text stays open in the editor and is saved \
+                             again with your next change."
+                        ))
                     });
                 });
             })
@@ -387,19 +386,48 @@ impl JadeApp {
         .detach();
     }
 
+    /// Asks whether to lose the text whose save failed or to go back to it.
+    /// "Cancel" changes nothing; "Close anyway" does what the user asked for.
+    pub(super) fn ask_close_anyway(
+        app: Entity<Self>,
+        failure: SaveFailure,
+        then: Closing,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let (title, names) = save_failed_words(&failure.titles);
+        let (ok_text, loss) = match then {
+            Closing::Tab(_) => ("Close anyway", "closing the tab"),
+            Closing::Replace { .. } => ("Close anyway", "opening the other note here"),
+            Closing::Quit => ("Quit anyway", "quitting"),
+        };
+        let text = format!(
+            "{}.{names} The text typed since the last save is lost by {loss}.",
+            failure.error
+        );
+        window.open_alert_dialog(cx, move |alert, _window, _cx| {
+            let (app, then) = (app.clone(), then.clone());
+            alert
+                .confirm()
+                .title(title.clone())
+                .description(text.clone())
+                .ok_text(ok_text)
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    app.update(cx, |app, cx| app.close_anyway(then.clone(), window, cx));
+                    true
+                })
+        });
+    }
+
     /// Tells the user that the links in `titles` could not be updated by a
     /// rename: those notes still hold the old links, and nothing retries.
     pub(super) fn show_rewrites_failed(titles: Vec<String>, error: String, cx: &mut Context<Self>) {
-        const NAMED: usize = 5;
-        let mut list = titles.iter().take(NAMED).cloned().collect::<Vec<_>>();
-        if titles.len() > NAMED {
-            list.push(format!("and {} more", titles.len() - NAMED));
-        }
         let title = format!("Could not update links in {} note(s)", titles.len());
         let text = format!(
             "{error}. These notes still link to the old name: {}. An open note keeps \
              the new link and is saved again with your next change.",
-            list.join(", ")
+            name_list(&titles)
         );
         cx.spawn(async move |_, cx| {
             cx.update(|cx| {
@@ -571,5 +599,27 @@ impl JadeApp {
                         ),
                 )
         });
+    }
+}
+
+/// The first five names, then "and n more".
+fn name_list(titles: &[String]) -> String {
+    const NAMED: usize = 5;
+    let mut list = titles.iter().take(NAMED).cloned().collect::<Vec<_>>();
+    if titles.len() > NAMED {
+        list.push(format!("and {} more", titles.len() - NAMED));
+    }
+    list.join(", ")
+}
+
+/// The dialog title for a failed save of `titles`, and the sentence naming
+/// them when there are several (empty for one: the title names it).
+pub(super) fn save_failed_words(titles: &[String]) -> (String, String) {
+    match titles {
+        [one] => (format!("Could not save \"{one}\""), String::new()),
+        _ => (
+            format!("Could not save {} notes", titles.len()),
+            format!(" Not saved: {}.", name_list(titles)),
+        ),
     }
 }

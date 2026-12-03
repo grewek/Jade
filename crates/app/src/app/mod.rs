@@ -106,6 +106,9 @@ pub(crate) struct JadeApp {
     /// Open notes, one tab each; at most one tab per note.
     pub(crate) tabs: Tabs,
     _quit_subscription: Subscription,
+    /// Every tab was saved (or the user chose to lose it) when the window was
+    /// asked to close, so the quit hook has nothing left to save.
+    quit_checked: bool,
     pub(crate) error: Option<String>,
     /// Bumped whenever a note's text on disk or the set of notes changes;
     /// tells `backlink_cache` it is out of date.
@@ -191,18 +194,26 @@ impl JadeApp {
     ) -> Self {
         let sidebar_focus = cx.focus_handle();
         let saves_task = Self::watch_saves(Arc::clone(&saves), cx);
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            this.update(cx, |app, cx| app.window_may_close(window, cx))
+                .unwrap_or(true)
+        });
 
         Self {
             vault,
             saves,
             _saves_task: saves_task,
             tabs: Tabs::new(),
-            // Debounced saves can still be pending at quit.
+            // A quit that does not come through the window (the harness's) has
+            // nobody to ask: the failure is told, as for the autosave.
             _quit_subscription: cx.on_app_quit(|this, cx| {
-                // A failed save cannot be answered here yet (#237).
-                let _ = this.persist_all_tabs(Notice::OncePerRun, cx);
+                if !this.quit_checked {
+                    let _ = this.persist_all_tabs(Notice::OncePerRun, cx);
+                }
                 async {}
             }),
+            quit_checked: false,
             error,
             sidebar_focus,
             collapsed_folders: Default::default(),
@@ -586,6 +597,8 @@ fn bind_open_command_palette(cx: &mut App) {
 // enabled, that glob also re-exports GPUI's `test` attribute macro, which then
 // shadows the plain `#[test]` its own expansion relies on and recurses forever.
 
+#[cfg(test)]
+mod close_anyway_tests;
 #[cfg(test)]
 mod save_failure_tests;
 #[cfg(test)]
