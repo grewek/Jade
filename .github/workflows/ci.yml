@@ -1,8 +1,8 @@
 name: CI
 
 # `clippy`, `test` and `docs` cover the crates that build without GPUI's system
-# libraries (jade-core, jade-debug-protocol, jade-debug-cli). `app` covers
-# jade-app, which needs them. `fmt` covers everything. `fuzz` runs the fuzzer
+# libraries (jade-core, jade-layout, jade-debug-protocol, jade-debug-cli).
+# `app` covers jade-app, which needs them. `fmt` covers everything. `fuzz` runs the fuzzer
 # against a release build of jade-app.
 #
 # The image is pinned: a newer one brings another Mesa, and with it another
@@ -50,14 +50,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       # Tests and benches too: warnings in them piled up unseen (#217).
-      - run: cargo clippy -p jade-core -p jade-debug-protocol -p jade-debug-cli --all-targets -- -D warnings
+      - run: cargo clippy -p jade-core -p jade-layout -p jade-debug-protocol -p jade-debug-cli --all-targets -- -D warnings
 
   test:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p jade-core -p jade-debug-protocol -p jade-debug-cli -- --test-threads=1
+      - run: cargo test -p jade-core -p jade-layout -p jade-debug-protocol -p jade-debug-cli -- --test-threads=1
 
   docs:
     runs-on: ubuntu-26.04
@@ -66,7 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - run: cargo doc --no-deps -p jade-core -p jade-debug-protocol -p jade-debug-cli
+      - run: cargo doc --no-deps -p jade-core -p jade-layout -p jade-debug-protocol -p jade-debug-cli
 
   app:
     runs-on: ubuntu-26.04

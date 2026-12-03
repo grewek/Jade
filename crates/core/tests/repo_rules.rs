@@ -41,13 +41,20 @@ const RULE_DOC_BYTE_LIMIT: u64 = 16 * 1024;
 
 /// The crates the block-type check knows about. A new one must be added here,
 /// and to `NEW_CORE` if it is part of the rendering core.
-const CRATES: &[&str] = &["app", "core", "debug-cli", "debug-protocol"];
-const PLANNED_CRATES: &[&str] = &["layout"];
+const CRATES: &[&str] = &["app", "core", "debug-cli", "debug-protocol", "layout"];
 
 /// The source trees of the new rendering core (#130 §6.1). Everything in them
 /// is shared code except `blocks/`, so a new module is checked by default.
-/// They do not exist before stage 2 (#141, #142).
-const NEW_CORE: &[&str] = &["crates/layout/src", "crates/app/src/text_editor/v2"];
+/// A missing tree is a failure, so a rename cannot switch the check off.
+const NEW_CORE: &[&str] = &["crates/layout/src"];
+
+/// The GPUI element of the new core. It arrives with stage 3 (#142), together
+/// with the dependency of `jade-app` on `jade-layout`, so that dependency is
+/// what makes the tree required: the day `jade-app` uses the crate, the tree
+/// has to exist and is checked, with nobody having to remember a switch.
+const V2_TREE: &str = "crates/app/src/text_editor/v2";
+const APP_MANIFEST: &str = "crates/app/Cargo.toml";
+const LAYOUT_PACKAGE: &str = "jade-layout";
 const BLOCKS_DIR: &str = "blocks";
 
 /// The block types of `SPEC.md` §2, as words of an identifier. `code`, `block`
@@ -290,12 +297,39 @@ fn is_test_file(path: &Path) -> bool {
         || path.components().any(|c| c.as_os_str() == "tests")
 }
 
-#[test]
-fn shared_code_does_not_name_block_types() {
-    let root = repo_root();
+/// The trees of the new core under `root` to scan, and what is wrong with
+/// their presence. A tree that is missing is a problem, never skipped. The
+/// v2 tree is scanned whenever it exists, and required once the app uses the
+/// layout crate.
+fn core_trees(root: &Path) -> (Vec<PathBuf>, Vec<String>) {
+    let app_uses_layout = fs::read_to_string(root.join(APP_MANIFEST))
+        .is_ok_and(|manifest| manifest.contains(LAYOUT_PACKAGE));
     let mut problems = Vec::new();
+    let mut trees = Vec::new();
     for tree in NEW_CORE {
-        let tree = root.join(tree);
+        if !root.join(tree).is_dir() {
+            problems.push(format!(
+                "{tree}: missing, so nothing in it is checked. Restore it, or rename it in `NEW_CORE`."
+            ));
+        }
+        trees.push(root.join(tree));
+    }
+    if root.join(V2_TREE).is_dir() {
+        trees.push(root.join(V2_TREE));
+    } else if app_uses_layout {
+        problems.push(format!(
+            "{V2_TREE}: missing, but `{APP_MANIFEST}` uses `{LAYOUT_PACKAGE}`, so the \
+             new core's app side must exist. Restore it, or rename it in `V2_TREE`."
+        ));
+    }
+    (trees, problems)
+}
+
+/// Every problem of the block-type check below `root`: a missing tree, or a
+/// block type named in shared code of a tree that exists.
+fn block_type_problems(root: &Path) -> Vec<String> {
+    let (trees, mut problems) = core_trees(root);
+    for tree in trees {
         let mut files = Vec::new();
         rust_files(&tree, &mut files);
         for file in files {
@@ -303,18 +337,101 @@ fn shared_code_does_not_name_block_types() {
             if inside.starts_with(BLOCKS_DIR) || is_test_file(inside) {
                 continue;
             }
-            let path = file.strip_prefix(&root).unwrap().display();
+            let path = file.strip_prefix(root).unwrap().display();
             let source = fs::read_to_string(&file).unwrap();
             for (line, identifier) in block_type_names(&source) {
-                problems.push(format!("{path}:{line}: `{identifier}`"));
+                problems.push(format!("{path}:{line}: `{identifier}` names a block type"));
             }
         }
     }
+    problems
+}
+
+#[test]
+fn shared_code_does_not_name_block_types() {
+    let problems = block_type_problems(&repo_root());
     assert!(
         problems.is_empty(),
-        "shared code names a block type; move it into `{BLOCKS_DIR}/` or the \
-         block's interface:\n{}",
+        "move block types into `{BLOCKS_DIR}/` or the block's interface:\n{}",
         problems.join("\n")
+    );
+}
+
+/// A scratch repository with the given files, relative to its root.
+fn scratch_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, content) in files {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn a_block_type_in_shared_code_is_caught_but_not_in_blocks() {
+    let repo = scratch_repo(&[
+        ("crates/layout/src/lib.rs", "pub struct HeightMap;\n"),
+        ("crates/layout/src/blocks/mod.rs", "pub struct Paragraph;\n"),
+        (
+            "crates/layout/src/document.rs",
+            "fn lay_out(table: u8) {}\n",
+        ),
+    ]);
+    let problems = block_type_problems(repo.path());
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("document.rs:1: `table`"),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_missing_core_tree_fails_the_check() {
+    let repo = scratch_repo(&[("crates/app/src/lib.rs", "")]);
+    let problems = block_type_problems(repo.path());
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].starts_with("crates/layout/src: missing"),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn the_v2_tree_is_required_once_the_app_uses_the_layout_crate() {
+    let layout = ("crates/layout/src/lib.rs", "");
+    let without = scratch_repo(&[layout, (APP_MANIFEST, "[dependencies]\n")]);
+    assert!(block_type_problems(without.path()).is_empty());
+
+    // Present without the dependency: not required, but still scanned.
+    let shared = (
+        "crates/app/src/text_editor/v2/frame.rs",
+        "struct HeadingFrame;\n",
+    );
+    let early = scratch_repo(&[layout, (APP_MANIFEST, "[dependencies]\n"), shared]);
+    let problems = block_type_problems(early.path());
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("frame.rs:1: `HeadingFrame`"),
+        "{problems:?}"
+    );
+
+    let manifest = (APP_MANIFEST, "jade-layout = { path = \"../layout\" }\n");
+    let missing = scratch_repo(&[layout, manifest]);
+    let problems = block_type_problems(missing.path());
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].starts_with(V2_TREE), "{problems:?}");
+
+    let shared = (
+        "crates/app/src/text_editor/v2/frame.rs",
+        "struct ListFrame;\n",
+    );
+    let present = scratch_repo(&[layout, manifest, shared]);
+    let problems = block_type_problems(present.path());
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("frame.rs:1: `ListFrame`"),
+        "{problems:?}"
     );
 }
 
@@ -325,7 +442,7 @@ fn every_crate_is_known_to_the_rule_checks() {
     for entry in fs::read_dir(repo_root().join("crates")).unwrap() {
         let name = entry.unwrap().file_name().into_string().unwrap();
         assert!(
-            CRATES.contains(&name.as_str()) || PLANNED_CRATES.contains(&name.as_str()),
+            CRATES.contains(&name.as_str()),
             "unknown crate `crates/{name}`: add it to `CRATES`, and to `NEW_CORE` \
              if it is part of the rendering core"
         );
