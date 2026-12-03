@@ -297,25 +297,31 @@ fn is_test_file(path: &Path) -> bool {
         || path.components().any(|c| c.as_os_str() == "tests")
 }
 
-/// The trees of the new core under `root`, and what is wrong with their
-/// presence. A tree that is missing is a problem, never skipped.
+/// The trees of the new core under `root` to scan, and what is wrong with
+/// their presence. A tree that is missing is a problem, never skipped. The
+/// v2 tree is scanned whenever it exists, and required once the app uses the
+/// layout crate.
 fn core_trees(root: &Path) -> (Vec<PathBuf>, Vec<String>) {
     let app_uses_layout = fs::read_to_string(root.join(APP_MANIFEST))
         .is_ok_and(|manifest| manifest.contains(LAYOUT_PACKAGE));
-    let mut wanted: Vec<&str> = NEW_CORE.to_vec();
-    if app_uses_layout {
-        wanted.push(V2_TREE);
+    let mut problems = Vec::new();
+    let mut trees = Vec::new();
+    for tree in NEW_CORE {
+        if !root.join(tree).is_dir() {
+            problems.push(format!(
+                "{tree}: missing, so nothing in it is checked. Restore it, or rename it in `NEW_CORE`."
+            ));
+        }
+        trees.push(root.join(tree));
     }
-    let problems = wanted
-        .iter()
-        .filter(|tree| !root.join(tree).is_dir())
-        .map(|tree| {
-            format!(
-                "{tree}: missing, so nothing in it is checked. Restore or rename it in `NEW_CORE`."
-            )
-        })
-        .collect();
-    let trees = wanted.iter().map(|tree| root.join(tree)).collect();
+    if root.join(V2_TREE).is_dir() {
+        trees.push(root.join(V2_TREE));
+    } else if app_uses_layout {
+        problems.push(format!(
+            "{V2_TREE}: missing, but `{APP_MANIFEST}` uses `{LAYOUT_PACKAGE}`, so the \
+             new core's app side must exist. Restore it, or rename it in `V2_TREE`."
+        ));
+    }
     (trees, problems)
 }
 
@@ -396,6 +402,19 @@ fn the_v2_tree_is_required_once_the_app_uses_the_layout_crate() {
     let layout = ("crates/layout/src/lib.rs", "");
     let without = scratch_repo(&[layout, (APP_MANIFEST, "[dependencies]\n")]);
     assert!(block_type_problems(without.path()).is_empty());
+
+    // Present without the dependency: not required, but still scanned.
+    let shared = (
+        "crates/app/src/text_editor/v2/frame.rs",
+        "struct HeadingFrame;\n",
+    );
+    let early = scratch_repo(&[layout, (APP_MANIFEST, "[dependencies]\n"), shared]);
+    let problems = block_type_problems(early.path());
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("frame.rs:1: `HeadingFrame`"),
+        "{problems:?}"
+    );
 
     let manifest = (APP_MANIFEST, "jade-layout = { path = \"../layout\" }\n");
     let missing = scratch_repo(&[layout, manifest]);
