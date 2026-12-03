@@ -18,4 +18,4 @@ pub use note::Note;
 pub use rename::Renamed;
 pub use resolve::{Destination, image_file, percent_decode, split_fragment};
 pub use vault::{SearchTarget, Vault, search_targets};
-pub use writer::{Outcome, WriteFn, Writer};
+pub use writer::{Outcome, WriteFn};

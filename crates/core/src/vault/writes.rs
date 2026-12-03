@@ -8,9 +8,11 @@ use crate::links::link_targets;
 use crate::note::Note;
 use crate::writer::{Outcome, WriteFn, Writer};
 
+type OnDone = Box<dyn Fn() + Send + Sync>;
+
 #[derive(Default)]
 pub(super) struct Saves {
-    hooks: Option<(WriteFn, Box<dyn Fn() + Send>)>,
+    hooks: Option<(WriteFn, OnDone)>,
     writer: Option<Writer>,
 }
 
@@ -29,9 +31,10 @@ impl Saves {
 }
 
 impl Vault {
-    /// Replaces how saves are written and what runs after each (on the writer
-    /// thread). Only before the first save.
-    pub fn set_save_hooks(&mut self, write: WriteFn, on_done: impl Fn() + Send + 'static) {
+    /// Replaces how saves are written and what runs after each finished or
+    /// failed one: on the writer thread, or on the caller's once that thread
+    /// is dead. Only before the first save.
+    pub fn set_save_hooks(&mut self, write: WriteFn, on_done: impl Fn() + Send + Sync + 'static) {
         assert!(self.saves.writer.is_none(), "the writer already runs");
         self.saves.hooks = Some((write, Box::new(on_done)));
     }
@@ -39,6 +42,11 @@ impl Vault {
     /// Queues `text` as the note's content and refreshes its cached wikilinks
     /// from it at once. `tag` comes back with the [`Outcome`].
     pub fn request_save(&mut self, id: &str, text: String, tag: u64) -> std::io::Result<()> {
+        self.queue_save(id, text, tag).map(drop)
+    }
+
+    /// [`Self::request_save`], returning the writer's request number.
+    fn queue_save(&mut self, id: &str, text: String, tag: u64) -> std::io::Result<u64> {
         let path = self
             .notes
             .get(id)
@@ -58,8 +66,7 @@ impl Vault {
         let Some(writer) = &self.saves.writer else {
             return Err(std::io::Error::other("no save thread"));
         };
-        writer.submit(path, text, tag);
-        Ok(())
+        Ok(writer.submit(path, text, tag))
     }
 
     /// Blocks until every queued save is written. The outcomes stay for
@@ -87,11 +94,17 @@ impl Vault {
     }
 
     /// Writes `text` and waits for it: for callers with nothing else to do.
+    /// Outcomes of other requests stay for [`Self::take_save_outcomes`].
     pub fn save_note(&mut self, id: &str, text: &str) -> std::io::Result<()> {
-        self.request_save(id, text.to_string(), 0)?;
+        // An earlier save still queued would be replaced and report nothing.
         self.wait_for_save_of(id);
-        let done = self.take_save_outcomes(Some(id));
-        done.into_iter().try_for_each(|outcome| outcome.result)
+        let request = self.queue_save(id, text.to_string(), 0)?;
+        self.wait_for_save_of(id);
+        let writer = self.saves.writer.as_ref();
+        match writer.and_then(|writer| writer.take_request(request)) {
+            Some(outcome) => outcome.result,
+            None => Err(std::io::Error::other("the save reported no result")),
+        }
     }
 }
 
@@ -113,6 +126,19 @@ mod tests {
         assert_eq!(vault.read_note("Note").unwrap(), "new content");
         let on_disk = std::fs::read_to_string(dir.path().join("Note.md")).unwrap();
         assert_eq!(on_disk, "new content");
+    }
+
+    #[test]
+    fn creating_a_note_does_not_wait_for_pending_saves() {
+        let dir = temp_vault();
+        std::fs::write(dir.path().join("A.md"), "old").unwrap();
+        let (mut vault, open) = held_vault(dir.path());
+        vault.request_save("A", "new".into(), 1).unwrap();
+
+        vault.create_note("B", None).unwrap();
+
+        assert!(vault.take_save_outcomes(None).is_empty(), "still held");
+        open.send(()).unwrap();
     }
 
     #[test]
@@ -179,6 +205,40 @@ mod tests {
 
         assert_eq!(vault.read_note("A").unwrap(), "new");
         release.join().unwrap();
+    }
+
+    #[test]
+    fn save_note_leaves_the_outcome_of_an_earlier_request_to_its_caller() {
+        let dir = temp_vault();
+        std::fs::write(dir.path().join("A.md"), "old").unwrap();
+        std::fs::write(dir.path().join("Busy.md"), "old").unwrap();
+        let (open, gate) = std::sync::mpsc::channel::<()>();
+        let gate = std::sync::Mutex::new(gate);
+        let mut vault = Vault::open(dir.path()).unwrap();
+        vault.set_save_hooks(
+            Box::new(move |path, text| {
+                gate.lock().unwrap().recv().ok();
+                match text {
+                    "refused" => Err(std::io::Error::other("disk full")),
+                    _ => Note::save_path(path, text),
+                }
+            }),
+            || {},
+        );
+        // The writer is held on "Busy", so the save of "A" is still queued.
+        vault.request_save("Busy", "busy".into(), 6).unwrap();
+        vault.request_save("A", "refused".into(), 7).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            (0..3).for_each(|_| open.send(()).unwrap());
+        });
+
+        vault.save_note("A", "new").unwrap();
+
+        release.join().unwrap();
+        let left = vault.take_save_outcomes(Some("A"));
+        assert_eq!(left.len(), 1);
+        assert_eq!((left[0].tag, left[0].result.is_err()), (7, true));
     }
 
     #[test]
