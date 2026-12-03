@@ -387,6 +387,35 @@ impl JadeApp {
         .detach();
     }
 
+    /// Tells the user that the links in `titles` could not be updated by a
+    /// rename: those notes still hold the old links, and nothing retries.
+    pub(super) fn show_rewrites_failed(titles: Vec<String>, error: String, cx: &mut Context<Self>) {
+        const NAMED: usize = 5;
+        let mut list = titles.iter().take(NAMED).cloned().collect::<Vec<_>>();
+        if titles.len() > NAMED {
+            list.push(format!("and {} more", titles.len() - NAMED));
+        }
+        let title = format!("Could not update links in {} note(s)", titles.len());
+        let text = format!(
+            "{error}. These notes still link to the old name: {}. An open note keeps \
+             the new link and is saved again with your next change.",
+            list.join(", ")
+        );
+        cx.spawn(async move |_, cx| {
+            cx.update(|cx| {
+                let Some(window) = cx.windows().into_iter().next() else {
+                    return;
+                };
+                let _ = window.update(cx, |_, window, cx| {
+                    window.open_alert_dialog(cx, move |alert, _window, _cx| {
+                        alert.title(title.clone()).description(text.clone())
+                    });
+                });
+            })
+        })
+        .detach();
+    }
+
     pub(super) fn open_delete_dialog(
         id: String,
         title: String,

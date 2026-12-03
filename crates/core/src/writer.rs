@@ -190,6 +190,11 @@ impl Writer {
             .unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Whether nothing is queued or running (a dead writer counts as idle).
+    pub fn is_idle(&self) -> bool {
+        !busy(&self.shared.lock(), None)
+    }
+
     /// What finished since the last call, for `path` only or for all.
     pub fn take_done(&self, path: Option<&Path>) -> Vec<Outcome> {
         let mut state = self.shared.lock();

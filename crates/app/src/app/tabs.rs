@@ -167,6 +167,17 @@ impl JadeApp {
         cx: &mut Context<Self>,
     ) -> Option<Tab> {
         let text = self.vault.read_note(id).ok()?;
+        Some(self.tab_with_text(id, text, window, cx))
+    }
+
+    /// A fresh tab on `id` holding `text`, which the caller already has.
+    pub(super) fn tab_with_text(
+        &mut self,
+        id: &str,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Tab {
         let editor = cx.new(|cx| Editor::new(text, cx));
         let root = self.vault.root.clone();
         editor.update(cx, |editor, cx| {
@@ -186,14 +197,14 @@ impl JadeApp {
                     } => this.follow_link(*kind, dest, heading.as_deref(), window, cx),
                 },
             );
-        Some(Tab {
+        Tab {
             note_id: id.to_string(),
             editor,
             dirty: false,
             save_failed: false,
             edits: 0,
             _subscription: subscription,
-        })
+        }
     }
 
     /// Follows a clicked link: notes open in a tab, web and mail links go to
@@ -400,6 +411,7 @@ impl JadeApp {
     pub(super) fn retarget_tabs(
         &mut self,
         moved: impl Fn(&str) -> Option<String>,
+        rewrites: &[(String, Arc<String>)],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -408,7 +420,13 @@ impl JadeApp {
             let Some(new_id) = moved(&self.tabs[ix].note_id) else {
                 continue;
             };
-            match self.new_tab(&new_id, window, cx) {
+            // A rewritten note's text is in hand: reading the disk would wait
+            // behind every queued rewrite (#243).
+            let tab = match rewrites.iter().find(|(id, _)| *id == new_id) {
+                Some((_, text)) => Some(self.tab_with_text(&new_id, (**text).clone(), window, cx)),
+                None => self.new_tab(&new_id, window, cx),
+            };
+            match tab {
                 Some(tab) => {
                     self.tabs[ix] = tab;
                     reloaded_active |= self.tabs.active_index() == Some(ix);

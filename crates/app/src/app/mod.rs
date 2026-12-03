@@ -110,6 +110,9 @@ pub(crate) struct JadeApp {
     /// Bumped whenever a note's text on disk or the set of notes changes;
     /// tells `backlink_cache` it is out of date.
     content_generation: u64,
+    /// Failed link rewrites (note, error) not yet shown: told together once
+    /// the writer is idle, so no later failure of the run is lost.
+    failed_rewrites: Vec<(String, String)>,
     backlink_cache: std::cell::RefCell<Option<BacklinkCache>>,
     sidebar_focus: FocusHandle,
     collapsed_folders: std::collections::HashSet<String>,
@@ -206,6 +209,7 @@ impl JadeApp {
             sidebar_tab: SidebarTab::default(),
             sidebar_collapsed: false,
             content_generation: 0,
+            failed_rewrites: Vec::new(),
             backlink_cache: std::cell::RefCell::new(None),
             backlinks_collapsed: false,
             sidebar_width: SIDEBAR_WIDTH_DEFAULT,

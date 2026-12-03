@@ -24,6 +24,10 @@ impl Saves {
         }
     }
 
+    pub(super) fn is_idle(&self) -> bool {
+        self.writer.as_ref().is_none_or(Writer::is_idle)
+    }
+
     pub(super) fn wait_idle(&self) {
         if let Some(writer) = &self.writer {
             writer.wait_idle();
@@ -93,6 +97,12 @@ impl Vault {
                 self.backlink_index.take();
             }
         }
+    }
+
+    /// Whether the writer has nothing queued or running: every outcome of an
+    /// earlier request is then ready to be taken.
+    pub fn saves_idle(&self) -> bool {
+        self.saves.is_idle()
     }
 
     /// Blocks until the note's queued save, if any, is written.
@@ -312,10 +322,89 @@ mod tests {
         let new_id = vault.rename_note_updating_links("B", "C").unwrap();
 
         release.join().unwrap();
+        vault.wait_for_saves();
         assert_eq!(new_id.new_id, "C");
         let text = std::fs::read_to_string(dir.path().join("A.md")).unwrap();
         assert_eq!(text, "see [[C]]");
         assert_eq!(vault.backlinks().get("C"), Some(&vec!["A".to_string()]));
+    }
+
+    #[test]
+    fn a_rename_does_not_wait_for_the_writer_to_rewrite_the_links() {
+        let dir = temp_vault();
+        std::fs::write(dir.path().join("A.md"), "see [[B]]").unwrap();
+        std::fs::write(dir.path().join("D.md"), "and [[B]]").unwrap();
+        std::fs::write(dir.path().join("B.md"), "b").unwrap();
+        let (mut vault, open) = held_vault(dir.path());
+
+        let done = vault.rename_note_updating_links("B", "C").unwrap();
+
+        assert_eq!(
+            (done.rewritten, done.failed),
+            (["A", "D"].map(String::from).to_vec(), vec![])
+        );
+        let on_disk = std::fs::read_to_string(dir.path().join("A.md")).unwrap();
+        assert_eq!(on_disk, "see [[B]]", "the writer has not run yet");
+        open.send(()).unwrap();
+        open.send(()).unwrap();
+        vault.wait_for_saves();
+        for (file, text) in [("A.md", "see [[C]]"), ("D.md", "and [[C]]")] {
+            assert_eq!(
+                std::fs::read_to_string(dir.path().join(file)).unwrap(),
+                text
+            );
+        }
+        assert_eq!(vault.backlinks().get("C").map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn a_failed_rewrite_is_reported_and_leaves_the_note_as_it_was() {
+        let dir = temp_vault();
+        std::fs::write(dir.path().join("A.md"), "see [[B]]").unwrap();
+        std::fs::write(dir.path().join("D.md"), "and [[B]]").unwrap();
+        std::fs::write(dir.path().join("B.md"), "b").unwrap();
+        let mut vault = Vault::open(dir.path()).unwrap();
+        vault.set_save_hooks(
+            Box::new(|path, text| {
+                if path.ends_with("A.md") {
+                    return Err(std::io::Error::other("disk full"));
+                }
+                Note::save_path(path, text)
+            }),
+            || {},
+        );
+
+        let done = vault.rename_note_updating_links("B", "C").unwrap();
+        vault.wait_for_saves();
+
+        assert_eq!(done.rewritten, ["A", "D"]);
+        let outcomes = vault.take_save_outcomes(None);
+        let failed: Vec<_> = outcomes.iter().filter(|o| o.result.is_err()).collect();
+        assert_eq!(failed.len(), 1);
+        assert!(failed[0].path.ends_with("A.md") && failed[0].tag == crate::REWRITE_TAG);
+        let read = |file| std::fs::read_to_string(dir.path().join(file)).unwrap();
+        assert_eq!(
+            (read("A.md"), read("D.md")),
+            ("see [[B]]".into(), "and [[C]]".into())
+        );
+    }
+
+    #[test]
+    fn a_newer_save_after_a_rename_is_not_overwritten_by_the_rewrite() {
+        let dir = temp_vault();
+        std::fs::write(dir.path().join("A.md"), "see [[B]]").unwrap();
+        std::fs::write(dir.path().join("B.md"), "b").unwrap();
+        let (mut vault, open) = held_vault(dir.path());
+        vault.rename_note_updating_links("B", "C").unwrap();
+
+        vault
+            .request_save("A", Arc::new("newer [[C]]".into()), 1)
+            .unwrap();
+        open.send(()).unwrap();
+        vault.wait_for_saves();
+
+        let text = std::fs::read_to_string(dir.path().join("A.md")).unwrap();
+        assert_eq!(text, "newer [[C]]");
     }
 
     #[test]

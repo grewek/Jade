@@ -65,9 +65,11 @@ impl JadeApp {
                     renamed.rewritten.iter().find(|n| *n == old).cloned()
                 }
             },
+            &renamed.texts,
             window,
             cx,
         );
+        self.tell_rewrites_failed(&renamed.failed, "could not be queued", cx);
         self.refresh_links(cx);
     }
 
@@ -113,9 +115,11 @@ impl JadeApp {
                 Some(rest) => Some(format!("{new_id}/{rest}")),
                 None => renamed.rewritten.iter().find(|n| *n == old).cloned(),
             },
+            &renamed.texts,
             window,
             cx,
         );
+        self.tell_rewrites_failed(&renamed.failed, "could not be queued", cx);
         self.refresh_links(cx);
     }
 

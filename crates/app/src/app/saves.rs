@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Poll, Waker};
 
-use jade_core::{Note, Outcome, Vault};
+use jade_core::{Note, Outcome, REWRITE_TAG, Vault};
 
 use super::tabs::Notice;
 use super::*;
@@ -93,6 +93,10 @@ impl JadeApp {
         let tab = &self.tabs[ix];
         let text = debug_server::faults::saved(tab.editor.read(cx).buffer().snapshot());
         let (id, tag) = (tab.note_id.clone(), tab.edits);
+        debug_assert_ne!(
+            tag, REWRITE_TAG,
+            "a tab's edit count is never a rewrite's tag"
+        );
         match self.vault.request_save(&id, text, tag) {
             Ok(()) => {
                 self.content_generation += 1;
@@ -190,7 +194,17 @@ impl JadeApp {
                 }
                 Err(error) => {
                     any_failed = true;
+                    if outcome.tag == REWRITE_TAG {
+                        let name = outcome.path.file_stem().unwrap_or_default();
+                        self.failed_rewrites
+                            .push((name.to_string_lossy().into_owned(), error.to_string()));
+                    }
                     let Some(ix) = ix else { continue };
+                    if outcome.tag == REWRITE_TAG {
+                        // Told with the rest of the rewrites, not as a save.
+                        self.tabs[ix].dirty = true;
+                        continue;
+                    }
                     let tab = &mut self.tabs[ix];
                     tab.dirty = true;
                     let told = std::mem::replace(&mut tab.save_failed, true);
@@ -204,7 +218,37 @@ impl JadeApp {
                 }
             }
         }
+        self.tell_failed_rewrites(cx);
         any_failed
+    }
+
+    /// Queues the rewrites that could not be handed to the writer for
+    /// [`Self::tell_failed_rewrites`].
+    pub(super) fn tell_rewrites_failed(
+        &mut self,
+        ids: &[String],
+        error: &str,
+        cx: &mut Context<Self>,
+    ) {
+        for id in ids {
+            let name = id.rsplit('/').next().unwrap_or(id);
+            self.failed_rewrites
+                .push((name.to_string(), error.to_string()));
+        }
+        self.tell_failed_rewrites(cx);
+    }
+
+    /// One dialog for the failed rewrites of a run, once the writer is idle:
+    /// outcomes arrive in batches, and every rewrite of the run has reported
+    /// by then. Failures of an earlier rename join the run.
+    fn tell_failed_rewrites(&mut self, cx: &mut Context<Self>) {
+        if self.failed_rewrites.is_empty() || !self.vault.saves_idle() {
+            return;
+        }
+        let failed = std::mem::take(&mut self.failed_rewrites);
+        let error = failed[0].1.clone();
+        let titles = failed.into_iter().map(|(title, _)| title).collect();
+        Self::show_rewrites_failed(titles, error, cx);
     }
 }
 

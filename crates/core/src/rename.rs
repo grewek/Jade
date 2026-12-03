@@ -10,6 +10,7 @@
 
 use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::fence::{FenceRole, lines_with_roles};
 use crate::link_scan::{LinkKind, scan_line};
@@ -18,17 +19,39 @@ use crate::note_name::split_md;
 use crate::resolve::{Destination, percent_decode, split_fragment};
 use crate::vault::Vault;
 
+/// The tag of a rewrite's save: no tab's edit count is ever this, so the
+/// outcome never clears a tab's `dirty`.
+pub const REWRITE_TAG: u64 = u64::MAX;
+
 /// What a rename did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Renamed {
     /// The renamed note's id.
     pub new_id: String,
-    /// Notes whose files were rewritten (by their ids after the rename,
-    /// which includes the renamed note when it linked to itself). The caller
-    /// holds no stale text for these only if it reloads them.
+    /// Notes whose rewrite was handed to the writer (by their ids after the
+    /// rename, which includes the renamed note when it linked to itself); the
+    /// files change when the writer is done. Reading one waits for its
+    /// write, and a caller holding its text must reload it. A write that
+    /// fails comes back as a failed [`crate::Outcome`] tagged [`REWRITE_TAG`].
     pub rewritten: Vec<String>,
-    /// Notes that needed a rewrite but could not be written.
+    /// The new text of each rewritten note, the one the writer holds: a
+    /// caller with the note open takes it from here instead of waiting for
+    /// the disk. Sorted like `rewritten`.
+    pub texts: Vec<(String, Arc<String>)>,
+    /// Notes that needed a rewrite but whose save could not be queued.
     pub failed: Vec<String>,
+}
+
+impl Renamed {
+    fn new(new_id: String, texts: Vec<(String, Arc<String>)>, failed: Vec<String>) -> Self {
+        let rewritten = texts.iter().map(|(id, _)| id.clone()).collect();
+        Self {
+            new_id,
+            rewritten,
+            texts,
+            failed,
+        }
+    }
 }
 
 impl Vault {
@@ -48,26 +71,9 @@ impl Vault {
             self.plan_rewrites(|from, line| note_line_edits(self, from, line, id, dir, &title));
         let new_id = self.rename_note_to(id, &title)?;
 
-        let mut rewritten = Vec::new();
-        let mut failed = Vec::new();
-        for (old_note_id, text) in plan {
-            let now = if old_note_id == id {
-                new_id.clone()
-            } else {
-                old_note_id
-            };
-            match self.save_note(&now, &text) {
-                Ok(()) => rewritten.push(now),
-                Err(_) => failed.push(now),
-            }
-        }
-        rewritten.sort_unstable();
-        failed.sort_unstable();
-        Ok(Renamed {
-            new_id,
-            rewritten,
-            failed,
-        })
+        let (texts, failed) =
+            self.queue_rewrites(plan, |old| if old == id { new_id.clone() } else { old });
+        Ok(Renamed::new(new_id, texts, failed))
     }
 
     /// Renames a folder like [`Vault::rename_folder`], then rewrites the links
@@ -94,25 +100,38 @@ impl Vault {
         let new_id = self.rename_folder_to(id, &name)?;
 
         let old_prefix = format!("{id}/");
-        let mut rewritten = Vec::new();
-        let mut failed = Vec::new();
-        for (old_note_id, text) in plan {
-            let now = match old_note_id.strip_prefix(&old_prefix) {
+        let (texts, failed) =
+            self.queue_rewrites(plan, |old| match old.strip_prefix(&old_prefix) {
                 Some(rest) => format!("{new_id}/{rest}"),
-                None => old_note_id,
-            };
-            match self.save_note(&now, &text) {
-                Ok(()) => rewritten.push(now),
+                None => old,
+            });
+        Ok(Renamed::new(new_id, texts, failed))
+    }
+
+    /// Hands each planned text to the writer under the note's id after the
+    /// move (`moved` maps the old id) and returns without waiting for the
+    /// disk (#243). The rename was a barrier, so nothing older is queued to
+    /// land over these; the outcomes come back through
+    /// [`Vault::take_save_outcomes`] like any save's. Returns the queued
+    /// ids with their texts, sorted, and the ids that could not be queued.
+    fn queue_rewrites(
+        &mut self,
+        plan: Vec<(String, String)>,
+        moved: impl Fn(String) -> String,
+    ) -> (Vec<(String, Arc<String>)>, Vec<String>) {
+        let mut texts = Vec::with_capacity(plan.len());
+        let mut failed = Vec::new();
+        for (old_id, text) in plan {
+            let now = moved(old_id);
+            let text = Arc::new(text);
+            match self.request_save(&now, Arc::clone(&text), REWRITE_TAG) {
+                Ok(()) => texts.push((now, text)),
                 Err(_) => failed.push(now),
             }
         }
-        rewritten.sort_unstable();
+        texts.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         failed.sort_unstable();
-        Ok(Renamed {
-            new_id,
-            rewritten,
-            failed,
-        })
+        (texts, failed)
     }
 
     /// Each note with at least one link `edits_for(note_id, line)` wants
@@ -340,6 +359,7 @@ mod tests {
             ("Other.md", "x"),
         ]);
         let done = v.rename_note_updating_links("Old", "New Name").unwrap();
+        v.wait_for_saves();
         assert_eq!(done.new_id, "New Name");
         assert_eq!(done.rewritten, ["A"]);
         assert_eq!(
@@ -354,6 +374,7 @@ mod tests {
         let text = "[[Old]]\n```\n[[Old]] [x](Old.md)\n```\n`[[Old]]` \\[[Old]]";
         let (dir, mut v) = vault(&[("Old.md", ""), ("A.md", text)]);
         v.rename_note_updating_links("Old", "New").unwrap();
+        v.wait_for_saves();
         assert_eq!(
             read(&dir, "A.md"),
             "[[New]]\n```\n[[Old]] [x](Old.md)\n```\n`[[Old]]` \\[[Old]]"
@@ -374,6 +395,7 @@ mod tests {
             ),
         ]);
         let done = v.rename_note_updating_links("f/Old", "A (b) c").unwrap();
+        v.wait_for_saves();
         assert_eq!(done.new_id, "f/A (b) c");
         assert_eq!(done.rewritten, ["Root", "f/X"]);
         assert_eq!(
@@ -398,6 +420,7 @@ mod tests {
             ("A.md", "[[f/Old]] [[f/Old.md|x]] [[Old]]"),
         ]);
         v.rename_note_updating_links("f/Old", "New").unwrap();
+        v.wait_for_saves();
         assert_eq!(read(&dir, "A.md"), "[[f/New]] [[f/New.md|x]] [[New]]");
     }
 
@@ -410,6 +433,7 @@ mod tests {
             ("A.md", "[[Old]] [[f/Old]] [x](f/Old.md) [y](Old.md)"),
         ]);
         v.rename_note_updating_links("f/Old", "New").unwrap();
+        v.wait_for_saves();
         assert_eq!(
             read(&dir, "A.md"),
             "[[Old]] [[f/New]] [x](f/New.md) [y](Old.md)"
@@ -420,6 +444,7 @@ mod tests {
     fn the_renamed_note_may_link_to_itself_and_a_taken_name_gets_a_suffix() {
         let (dir, mut v) = vault(&[("Old.md", "me [[Old]]"), ("Taken.md", "")]);
         let done = v.rename_note_updating_links("Old", "Taken").unwrap();
+        v.wait_for_saves();
         assert_eq!(done.new_id, "Taken 1");
         assert_eq!(done.rewritten, ["Taken 1"]);
         assert_eq!(read(&dir, "Taken 1.md"), "me [[Taken 1]]");
@@ -429,11 +454,13 @@ mod tests {
     fn nothing_changes_when_nothing_links_or_the_name_is_the_same() {
         let (dir, mut v) = vault(&[("Old.md", ""), ("A.md", "[[Else]]\r\ntext")]);
         let done = v.rename_note_updating_links("Old", "New").unwrap();
+        v.wait_for_saves();
         assert!(done.rewritten.is_empty() && done.failed.is_empty());
         assert_eq!(read(&dir, "A.md"), "[[Else]]\r\ntext");
         fs::write(dir.path().join("B.md"), "[[New]] [x](New.md)").unwrap();
         let mut v = Vault::open(dir.path()).unwrap();
         let same = v.rename_note_updating_links("New", "New").unwrap();
+        v.wait_for_saves();
         assert_eq!((same.new_id.as_str(), same.rewritten.len()), ("New", 0));
     }
 
@@ -444,6 +471,7 @@ mod tests {
             ("A.md", "a [[Old]]\r\n\r\n\u{e9} [[Old]]\n"),
         ]);
         v.rename_note_updating_links("Old", "N").unwrap();
+        v.wait_for_saves();
         assert_eq!(read(&dir, "A.md"), "a [[N]]\r\n\r\n\u{e9} [[N]]\n");
     }
 
@@ -467,6 +495,7 @@ mod tests {
             ),
         ]);
         let done = v.rename_folder_updating_links("docs", "My Docs").unwrap();
+        v.wait_for_saves();
         assert_eq!(done.new_id, "My Docs");
         assert_eq!(
             done.rewritten,
@@ -505,6 +534,7 @@ mod tests {
         ]);
         // Renaming the inner `a/a` must not touch the outer `a`.
         v.rename_folder_updating_links("a/a", "b").unwrap();
+        v.wait_for_saves();
         assert_eq!(
             read(&dir, "Top.md"),
             "[x](a/b/Note.md) [y](a/Note.md) [[a/b/Note]]"
@@ -516,6 +546,7 @@ mod tests {
         let text = "```\n[x](docs/N.md)\n```\n[[N]] `[[docs/N]]`";
         let (dir, mut v) = vault(&[("docs/N.md", ""), ("T.md", text)]);
         let done = v.rename_folder_updating_links("docs", "d2").unwrap();
+        v.wait_for_saves();
         assert!(done.rewritten.is_empty());
         assert_eq!(read(&dir, "T.md"), text);
     }
@@ -524,6 +555,7 @@ mod tests {
     fn backlinks_follow_the_rename() {
         let (_dir, mut v) = vault(&[("Old.md", ""), ("A.md", "[[Old]]")]);
         v.rename_note_updating_links("Old", "New").unwrap();
+        v.wait_for_saves();
         assert_eq!(
             v.backlinks().get("New").map(Vec::as_slice),
             Some(&["A".to_string()][..])
@@ -537,6 +569,7 @@ mod tests {
             ("A.md", "[[Old]]\n$$\n[[Old]]\nx\n$$\n[[Old]]"),
         ]);
         v.rename_note_updating_links("Old", "New").unwrap();
+        v.wait_for_saves();
         assert_eq!(read(&dir, "A.md"), "[[New]]\n$$\n[[Old]]\nx\n$$\n[[New]]");
     }
 }

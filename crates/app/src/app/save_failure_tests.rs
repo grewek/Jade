@@ -469,3 +469,165 @@ fn a_finished_save_wakes_the_app(cx: &mut TestAppContext) {
         std::thread::yield_now();
     }
 }
+
+fn linking_vault(count: usize) -> tempfile::TempDir {
+    let dir = temp_vault();
+    std::fs::write(dir.path().join("Target.md"), "target").unwrap();
+    for i in 0..count {
+        std::fs::write(dir.path().join(format!("L{i}.md")), "see [[Target]]").unwrap();
+    }
+    dir
+}
+
+#[gpui_kit::test]
+fn failed_link_rewrites_are_told_once_in_their_own_words(cx: &mut TestAppContext) {
+    let dir = linking_vault(3);
+    let (window, app) = open_app(cx, dir.path().to_path_buf());
+    let _fault = SavesFail::arm();
+
+    cx.update_window(window, |_, window, cx| {
+        app.update(cx, |app, cx| {
+            app.rename_note("Target", "Renamed", window, cx)
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    app.update(cx, |app, cx| app.settle_saves(cx));
+    cx.run_until_parked();
+
+    assert!(dialog_open(cx, window), "the user is told");
+    close_dialog(cx, window);
+    app.update(cx, |app, cx| app.settle_saves(cx));
+    cx.run_until_parked();
+    assert!(!dialog_open(cx, window), "once for the three notes");
+    for i in 0..3 {
+        let text = std::fs::read_to_string(dir.path().join(format!("L{i}.md"))).unwrap();
+        assert_eq!(
+            text, "see [[Target]]",
+            "a failed write leaves the note as it was"
+        );
+    }
+    assert!(dir.path().join("Renamed.md").exists());
+}
+
+#[gpui_kit::test]
+fn an_open_rewritten_note_reloads_without_waiting_for_the_writer(cx: &mut TestAppContext) {
+    let dir = linking_vault(2);
+    let (window, app) = open_app(cx, dir.path().to_path_buf());
+    open(cx, window, "L1");
+    let gate = hold_writes(cx, &app);
+    gate.send(()).unwrap(); // the save of the open tab before the rename
+
+    cx.update_window(window, |_, window, cx| {
+        app.update(cx, |app, cx| {
+            app.rename_note("Target", "Renamed", window, cx)
+        });
+    })
+    .unwrap();
+
+    let shown = cx.update(|cx| {
+        app.read(cx)
+            .editor()
+            .unwrap()
+            .read(cx)
+            .buffer()
+            .text()
+            .to_owned()
+    });
+    assert_eq!(
+        shown, "see [[Renamed]]",
+        "taken from the rewrite, not the disk"
+    );
+    assert!(!is_dirty(cx, &app, 0));
+    let on_disk = std::fs::read_to_string(dir.path().join("L1.md")).unwrap();
+    assert_eq!(on_disk, "see [[Target]]", "the writer has not run");
+    gate.send(()).unwrap();
+    gate.send(()).unwrap();
+    app.update(cx, |app, cx| app.settle_saves(cx));
+    let on_disk = std::fs::read_to_string(dir.path().join("L1.md")).unwrap();
+    assert_eq!(on_disk, "see [[Renamed]]");
+    assert!(!is_dirty(cx, &app, 0));
+}
+
+fn rename_via_app(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    app: &Entity<super::JadeApp>,
+    id: &str,
+    to: &str,
+) {
+    cx.update_window(window, |_, window, cx| {
+        app.update(cx, |app, cx| app.rename_note(id, to, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+fn untold(cx: &mut TestAppContext, app: &Entity<super::JadeApp>) -> usize {
+    cx.update(|cx| app.read(cx).failed_rewrites.len())
+}
+
+#[gpui_kit::test]
+fn rewrites_that_fail_one_after_another_are_all_told_in_one_dialog(cx: &mut TestAppContext) {
+    let dir = linking_vault(3);
+    let (window, app) = open_app(cx, dir.path().to_path_buf());
+    let (open, gate) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(gate);
+    app.update(cx, |app, _| {
+        app.vault.set_save_hooks(
+            Box::new(move |_, _| {
+                gate.lock().unwrap().recv().ok();
+                Err(std::io::Error::other("disk full"))
+            }),
+            || {},
+        );
+    });
+    rename_via_app(cx, window, &app, "Target", "Renamed");
+
+    // The first write fails while the others still wait: nothing is told yet.
+    open.send(()).unwrap();
+    while untold(cx, &app) < 1 {
+        app.update(cx, |app, cx| app.collect_saves(cx));
+        std::thread::yield_now();
+    }
+    cx.run_until_parked();
+    assert!(!dialog_open(cx, window), "the run is not over yet");
+
+    open.send(()).unwrap();
+    open.send(()).unwrap();
+    app.update(cx, |app, cx| app.settle_saves(cx));
+    cx.run_until_parked();
+
+    assert_eq!(untold(cx, &app), 0, "all three were told");
+    assert!(dialog_open(cx, window));
+    close_dialog(cx, window);
+    assert!(!dialog_open(cx, window), "in one dialog");
+}
+
+#[gpui_kit::test]
+fn failures_of_an_earlier_rename_are_still_told_by_the_next_one(cx: &mut TestAppContext) {
+    let dir = temp_vault();
+    for name in ["Target", "Other"] {
+        std::fs::write(dir.path().join(format!("{name}.md")), name).unwrap();
+    }
+    for i in 0..2 {
+        let text = "[[Target]] [[Other]]";
+        std::fs::write(dir.path().join(format!("L{i}.md")), text).unwrap();
+    }
+    let (window, app) = open_app(cx, dir.path().to_path_buf());
+    let _fault = SavesFail::arm();
+
+    rename_via_app(cx, window, &app, "Target", "Renamed");
+    rename_via_app(cx, window, &app, "Other", "Renamed2");
+    app.update(cx, |app, cx| app.settle_saves(cx));
+    cx.run_until_parked();
+
+    assert_eq!(untold(cx, &app), 0);
+    let mut told = 0;
+    while dialog_open(cx, window) {
+        close_dialog(cx, window);
+        told += 1;
+        assert!(told < 5);
+    }
+    assert!(told >= 1, "the failures of both renames are told");
+}
