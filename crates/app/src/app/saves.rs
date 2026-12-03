@@ -172,7 +172,6 @@ impl JadeApp {
         cx: &mut Context<Self>,
     ) -> bool {
         let mut any_failed = false;
-        let mut rewrites: Vec<(String, String)> = Vec::new();
         let mut outcomes = outcomes.into_iter();
         while let Some(outcome) = outcomes.next() {
             let mut later = outcomes.as_slice().iter();
@@ -197,7 +196,8 @@ impl JadeApp {
                     any_failed = true;
                     if outcome.tag == REWRITE_TAG {
                         let name = outcome.path.file_stem().unwrap_or_default();
-                        rewrites.push((name.to_string_lossy().into_owned(), error.to_string()));
+                        self.failed_rewrites
+                            .push((name.to_string_lossy().into_owned(), error.to_string()));
                     }
                     let Some(ix) = ix else { continue };
                     if outcome.tag == REWRITE_TAG {
@@ -218,34 +218,37 @@ impl JadeApp {
                 }
             }
         }
-        if let Some((_, error)) = rewrites.first().cloned() {
-            let titles = rewrites.into_iter().map(|(title, _)| title).collect();
-            self.tell_rewrites_failed_with(titles, &error, cx);
-        }
+        self.tell_failed_rewrites(cx);
         any_failed
     }
 
-    /// Tells about failed rewrites of a rename, once per rename.
+    /// Queues the rewrites that could not be handed to the writer for
+    /// [`Self::tell_failed_rewrites`].
     pub(super) fn tell_rewrites_failed(
         &mut self,
         ids: &[String],
         error: &str,
         cx: &mut Context<Self>,
     ) {
-        if !ids.is_empty() {
-            self.tell_rewrites_failed_with(ids.to_vec(), error, cx);
+        for id in ids {
+            let name = id.rsplit('/').next().unwrap_or(id);
+            self.failed_rewrites
+                .push((name.to_string(), error.to_string()));
         }
+        self.tell_failed_rewrites(cx);
     }
 
-    fn tell_rewrites_failed_with(
-        &mut self,
-        titles: Vec<String>,
-        error: &str,
-        cx: &mut Context<Self>,
-    ) {
-        if !std::mem::replace(&mut self.rewrite_failure_told, true) {
-            Self::show_rewrites_failed(titles, error.to_string(), cx);
+    /// One dialog for the failed rewrites of a run, once the writer is idle:
+    /// outcomes arrive in batches, and every rewrite of the run has reported
+    /// by then. Failures of an earlier rename join the run.
+    fn tell_failed_rewrites(&mut self, cx: &mut Context<Self>) {
+        if self.failed_rewrites.is_empty() || !self.vault.saves_idle() {
+            return;
         }
+        let failed = std::mem::take(&mut self.failed_rewrites);
+        let error = failed[0].1.clone();
+        let titles = failed.into_iter().map(|(title, _)| title).collect();
+        Self::show_rewrites_failed(titles, error, cx);
     }
 }
 

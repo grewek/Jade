@@ -24,6 +24,10 @@ impl Saves {
         }
     }
 
+    pub(super) fn is_idle(&self) -> bool {
+        self.writer.as_ref().is_none_or(Writer::is_idle)
+    }
+
     pub(super) fn wait_idle(&self) {
         if let Some(writer) = &self.writer {
             writer.wait_idle();
@@ -93,6 +97,12 @@ impl Vault {
                 self.backlink_index.take();
             }
         }
+    }
+
+    /// Whether the writer has nothing queued or running: every outcome of an
+    /// earlier request is then ready to be taken.
+    pub fn saves_idle(&self) -> bool {
+        self.saves.is_idle()
     }
 
     /// Blocks until the note's queued save, if any, is written.
