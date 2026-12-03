@@ -268,3 +268,63 @@ fn a_second_close_request_while_asked_opens_no_second_question(cx: &mut TestAppC
     );
     assert_eq!(tabs(cx, &app), ["A"]);
 }
+
+/// Opens the delete dialog, a stand-in for any other dialog.
+fn open_other_dialog(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    app: &Entity<super::JadeApp>,
+) {
+    cx.update_window(window, |_, window, cx| {
+        super::JadeApp::open_delete_dialog("B".into(), "B".into(), app.clone(), window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+/// With the question answered by `answer`, another open dialog must not
+/// make the window's close button do nothing (#262).
+fn answered_question_leaves_the_close_button_working(
+    cx: &mut TestAppContext,
+    answer: fn(&mut TestAppContext, AnyWindowHandle),
+) {
+    let (dir, window, app, fault) = failing_note_a(cx);
+    close_tab_a(cx, window, &app);
+    answer(cx, window);
+    assert!(!dialog_open(cx, window));
+
+    open_other_dialog(cx, window, &app);
+    assert!(!ask_to_close(cx, window), "the failing save is asked about");
+    close_dialog(cx, window);
+    assert!(dialog_open(cx, window), "the question was on top of it");
+
+    // With the save working, the window saves and closes.
+    drop(fault);
+    assert!(ask_to_close(cx, window));
+    assert!(disk(&dir, "A").contains('x'));
+}
+
+#[gpui_kit::test]
+fn another_dialog_after_a_cancelled_question_does_not_block_closing(cx: &mut TestAppContext) {
+    answered_question_leaves_the_close_button_working(cx, |cx, window| click(cx, window, "cancel"));
+}
+
+#[gpui_kit::test]
+fn another_dialog_after_a_dismissed_question_does_not_block_closing(cx: &mut TestAppContext) {
+    answered_question_leaves_the_close_button_working(cx, close_dialog);
+}
+
+#[gpui_kit::test]
+fn another_dialog_after_close_anyway_does_not_block_closing(cx: &mut TestAppContext) {
+    let (_dir, window, app, _fault) = failing_note_a(cx);
+    close_tab_a(cx, window, &app);
+    click(cx, window, "ok");
+    open(cx, window, "A");
+    type_into_open_note(cx, window, &app, "y");
+
+    // A tab closed anyway used the same flag.
+    open_other_dialog(cx, window, &app);
+    assert!(!ask_to_close(cx, window), "a new failure is asked about");
+    close_dialog(cx, window);
+    assert!(dialog_open(cx, window), "the question was on top of it");
+}

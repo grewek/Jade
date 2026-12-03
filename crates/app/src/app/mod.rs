@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::debug_server::{self, targets::DebugName};
@@ -109,8 +111,9 @@ pub(crate) struct JadeApp {
     /// Every tab was saved (or the user chose to lose it) when the window was
     /// asked to close, so the quit hook has nothing left to save.
     quit_checked: bool,
-    /// A "close anyway" question was opened; stale once no dialog is open.
-    asking: bool,
+    /// Whether the "close anyway" question is open: cleared when its dialog is
+    /// dropped, however it closes (#262).
+    asking: Option<Rc<Cell<bool>>>,
     pub(crate) error: Option<String>,
     /// Bumped whenever a note's text on disk or the set of notes changes;
     /// tells `backlink_cache` it is out of date.
@@ -216,7 +219,7 @@ impl JadeApp {
                 async {}
             }),
             quit_checked: false,
-            asking: false,
+            asking: None,
             error,
             sidebar_focus,
             collapsed_folders: Default::default(),

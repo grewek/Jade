@@ -398,7 +398,7 @@ impl JadeApp {
     /// tab, and when a save fails asks instead of closing.
     pub(super) fn window_may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // One question at a time: another close request waits for the answer.
-        if self.asking && window.has_active_dialog(cx) {
+        if self.question_open() {
             return false;
         }
         match self.persist_all_tabs(Notice::Never, cx) {

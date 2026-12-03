@@ -395,7 +395,8 @@ impl JadeApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.asking = true;
+        let open = Rc::new(Cell::new(true));
+        self.asking = Some(open.clone());
         let app = cx.entity();
         let (title, names) = save_failed_words(&failure.titles);
         let (ok_text, loss) = match then {
@@ -407,7 +408,10 @@ impl JadeApp {
             "{}.{names} The text typed since the last save is lost by {loss}.",
             failure.error
         );
+        // The builder lives as long as the dialog, so this ends with it.
+        let ended = QuestionEnded(open);
         window.open_alert_dialog(cx, move |alert, _window, _cx| {
+            let _ = &ended;
             let (app, then) = (app.clone(), then.clone());
             alert
                 .confirm()
@@ -420,6 +424,11 @@ impl JadeApp {
                     true
                 })
         });
+    }
+
+    /// Whether a "close anyway" question is open right now.
+    pub(super) fn question_open(&self) -> bool {
+        self.asking.as_ref().is_some_and(|open| open.get())
     }
 
     /// Tells the user that the links in `titles` could not be updated by a
@@ -623,5 +632,14 @@ pub(super) fn save_failed_words(titles: &[String]) -> (String, String) {
             format!("Could not save {} notes", titles.len()),
             format!(" Not saved: {}.", name_list(titles)),
         ),
+    }
+}
+
+/// Marks the "close anyway" question closed when its dialog is dropped.
+struct QuestionEnded(Rc<Cell<bool>>);
+
+impl Drop for QuestionEnded {
+    fn drop(&mut self) {
+        self.0.set(false);
     }
 }
