@@ -157,8 +157,10 @@ impl JadeApp {
     /// A save that worked clears the tab's `dirty` unless it was edited since
     /// the text was taken (`tag` is its edit count then); one that failed
     /// leaves it dirty and tells the user as often as `notice` says. Search
-    /// and backlink contexts read the disk, so they go stale only now.
-    /// Returns whether any save failed.
+    /// and backlink contexts read the disk, so they go stale only now. A
+    /// failure that a later save of the same note followed is passed over:
+    /// that one's result says whether the text is on disk. Returns whether
+    /// any save failed.
     fn apply_outcomes(
         &mut self,
         outcomes: Vec<Outcome>,
@@ -166,7 +168,12 @@ impl JadeApp {
         cx: &mut Context<Self>,
     ) -> bool {
         let mut any_failed = false;
-        for outcome in outcomes {
+        let mut outcomes = outcomes.into_iter();
+        while let Some(outcome) = outcomes.next() {
+            let mut later = outcomes.as_slice().iter();
+            if outcome.result.is_err() && later.any(|next| next.path == outcome.path) {
+                continue;
+            }
             let ix = self.tabs.iter().position(|tab| {
                 self.vault
                     .note(&tab.note_id)

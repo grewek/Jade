@@ -353,3 +353,113 @@ fn a_rename_waits_for_the_pending_saves(cx: &mut TestAppContext) {
             .contains('x')
     );
 }
+
+#[gpui_kit::test]
+fn search_finds_the_new_text_once_the_write_completes(cx: &mut TestAppContext) {
+    let dir = three_note_vault();
+    let (window, app) = open_app(cx, dir.path().to_path_buf());
+    open(cx, window, "A");
+    let gate = hold_writes(cx, &app);
+    type_into_open_note(cx, window, &app, "zebra");
+    cx.executor().advance_clock(super::AUTOSAVE_DEBOUNCE);
+    cx.run_until_parked();
+    let search = |cx: &mut TestAppContext| {
+        app.update(cx, |app, cx| app.search.refresh(&app.vault, cx));
+        cx.run_until_parked();
+        app.read_with(cx, |app, _| app.search.results().len())
+    };
+    app.update(cx, |app, _| app.search.set_query_for_test("zebra"));
+    assert_eq!(search(cx), 0, "not written yet");
+
+    gate.send(()).unwrap();
+    app.update(cx, |app, cx| app.settle_saves(cx));
+
+    assert_eq!(search(cx), 1);
+}
+
+#[gpui_kit::test]
+fn quitting_waits_for_the_pending_save(cx: &mut TestAppContext) {
+    let dir = three_note_vault();
+    let (window, app) = open_app(cx, dir.path().to_path_buf());
+    open(cx, window, "A");
+    let gate = hold_writes(cx, &app);
+    type_into_open_note(cx, window, &app, "x");
+    cx.executor().advance_clock(super::AUTOSAVE_DEBOUNCE);
+    cx.run_until_parked();
+    // One write for the pending autosave, one for the save at quit.
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        gate.send(()).unwrap();
+        gate.send(()).ok();
+    });
+
+    cx.quit();
+
+    let on_disk = std::fs::read_to_string(dir.path().join("A.md")).unwrap();
+    release.join().unwrap();
+    assert!(on_disk.contains('x'), "{on_disk:?}");
+}
+
+#[gpui_kit::test]
+fn a_failed_save_that_a_later_one_made_good_refuses_nothing(cx: &mut TestAppContext) {
+    let dir = three_note_vault();
+    let (window, app) = open_app(cx, dir.path().to_path_buf());
+    open(cx, window, "A");
+    let (gate, held) = std::sync::mpsc::channel::<()>();
+    let (started, running) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    let first = std::sync::atomic::AtomicBool::new(true);
+    app.update(cx, |app, _| {
+        app.vault.set_save_hooks(
+            Box::new(move |path, text| {
+                started.send(()).ok();
+                held.lock().unwrap().recv().ok();
+                if first.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                    return Err(std::io::Error::other("disk full"));
+                }
+                jade_core::Note::save_path(path, text)
+            }),
+            || {},
+        );
+    });
+    type_into_open_note(cx, window, &app, "x");
+    cx.executor().advance_clock(super::AUTOSAVE_DEBOUNCE);
+    cx.run_until_parked();
+    // The autosave is running, so closing queues a second save behind it.
+    running.recv().unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        gate.send(()).unwrap();
+        gate.send(()).unwrap();
+    });
+
+    cx.update_window(window, |_, window, cx| {
+        app.update(cx, |app, cx| app.close_tab(0, window, cx));
+    })
+    .unwrap();
+    release.join().unwrap();
+    cx.run_until_parked();
+
+    assert_eq!(cx.update(|cx| app.read(cx).tabs.len()), 0);
+    assert!(!dialog_open(cx, window), "nothing was lost");
+}
+
+/// Without `settle_saves`: the writer thread's signal alone brings the result.
+#[gpui_kit::test]
+fn a_finished_save_wakes_the_app(cx: &mut TestAppContext) {
+    let dir = three_note_vault();
+    let (window, app) = open_app(cx, dir.path().to_path_buf());
+    open(cx, window, "A");
+    type_into_open_note(cx, window, &app, "x");
+    cx.executor().advance_clock(super::AUTOSAVE_DEBOUNCE);
+
+    let started = std::time::Instant::now();
+    loop {
+        cx.run_until_parked();
+        if !is_dirty(cx, &app, 0) {
+            break;
+        }
+        assert!(started.elapsed().as_secs() < 10, "the app was not woken");
+        std::thread::yield_now();
+    }
+}
