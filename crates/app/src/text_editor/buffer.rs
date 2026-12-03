@@ -15,12 +15,15 @@
 
 use super::doc::TextEdit;
 use std::ops::Range;
+use std::sync::Arc;
 
 mod history;
+mod shared;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditorBuffer {
-    text: String,
+    /// Shared with a save's snapshot; an edit copies it only while one is held.
+    text: Arc<String>,
     /// Byte offset, always a char boundary.
     cursor: usize,
     /// The selection's other end, if a selection is active. The selection is
@@ -87,7 +90,7 @@ impl EditorBuffer {
         let mut text = text.into();
         text.reserve_exact(TEXT_GROWTH_CHUNK);
         Self {
-            text,
+            text: Arc::new(text),
             cursor: 0,
             anchor: None,
             preferred_column: None,
@@ -185,8 +188,7 @@ impl EditorBuffer {
             self.push_undo(start, removed, s.len());
         }
         self.preferred_column = None;
-        self.reserve_for_insert(s.len());
-        self.text.replace_range(start..end, s);
+        self.text_mut(s.len()).replace_range(start..end, s);
         self.cursor = start + s.len();
         self.anchor = None;
         self.last_edit = is_plain_insert.then_some(LastEdit {
@@ -258,7 +260,7 @@ impl EditorBuffer {
             (false, _) => self.push_undo(range.start, deleted, 0),
         }
         self.preferred_column = None;
-        self.text.replace_range(range.clone(), "");
+        self.text_mut(0).replace_range(range.clone(), "");
         self.cursor = range.start;
         self.anchor = None;
         self.last_edit = kind.map(|kind| LastEdit {
@@ -382,15 +384,6 @@ impl EditorBuffer {
         self.selection().map(|range| self.text[range].to_string())
     }
 
-    /// Grows `text` in fixed chunks instead of the default doubling: on an
-    /// 11MB note one typed character would otherwise reallocate to ~23MB,
-    /// leaving an 11MB freed hole the allocator never returns.
-    fn reserve_for_insert(&mut self, additional: usize) {
-        if self.text.capacity() - self.text.len() < additional {
-            self.text.reserve_exact(additional.max(TEXT_GROWTH_CHUNK));
-        }
-    }
-
     /// Records a new undo entry for replacing `removed` (at `start`) with
     /// `inserted_len` bytes, and clears `redo_stack`.
     fn push_undo(&mut self, start: usize, removed: String, inserted_len: usize) {
@@ -452,8 +445,8 @@ impl EditorBuffer {
             cursor: self.cursor,
             anchor: self.anchor,
         };
-        self.reserve_for_insert(entry.removed.len());
-        self.text.replace_range(entry.start..end, &entry.removed);
+        self.text_mut(entry.removed.len())
+            .replace_range(entry.start..end, &entry.removed);
         self.cursor = entry.cursor;
         self.anchor = entry.anchor;
         self.preferred_column = None;

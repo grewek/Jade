@@ -3,6 +3,7 @@
 //! wrote, and the main thread applies the scan.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use super::{Vault, not_found};
 use crate::note::Note;
@@ -42,12 +43,12 @@ impl Vault {
     /// Queues `text` as the note's content. The writer scans it for links once
     /// it is written; they reach the cache by [`Self::take_save_outcomes`], in request
     /// order. `tag` comes back with the [`Outcome`].
-    pub fn request_save(&mut self, id: &str, text: String, tag: u64) -> std::io::Result<()> {
+    pub fn request_save(&mut self, id: &str, text: Arc<String>, tag: u64) -> std::io::Result<()> {
         self.queue_save(id, text, tag).map(drop)
     }
 
     /// [`Self::request_save`], returning the writer's request number.
-    fn queue_save(&mut self, id: &str, text: String, tag: u64) -> std::io::Result<u64> {
+    fn queue_save(&mut self, id: &str, text: Arc<String>, tag: u64) -> std::io::Result<u64> {
         let path = self
             .notes
             .get(id)
@@ -119,7 +120,7 @@ impl Vault {
     pub fn save_note(&mut self, id: &str, text: &str) -> std::io::Result<()> {
         // An earlier save still queued would be replaced and report nothing.
         self.wait_for_save_of(id);
-        let request = self.queue_save(id, text.to_string(), 0)?;
+        let request = self.queue_save(id, Arc::new(text.to_string()), 0)?;
         self.wait_for_save_of(id);
         self.apply_scans();
         let writer = self.saves.writer.as_ref();
@@ -155,7 +156,7 @@ mod tests {
         let dir = temp_vault();
         std::fs::write(dir.path().join("A.md"), "old").unwrap();
         let (mut vault, open) = held_vault(dir.path());
-        vault.request_save("A", "new".into(), 1).unwrap();
+        vault.request_save("A", Arc::new("new".into()), 1).unwrap();
 
         vault.create_note("B", None).unwrap();
 
@@ -193,13 +194,38 @@ mod tests {
     }
 
     #[test]
+    fn a_save_hands_the_writer_the_text_it_was_given_without_copying_it() {
+        let dir = temp_vault();
+        std::fs::write(dir.path().join("A.md"), "old").unwrap();
+        let text = Arc::new("new text".to_string());
+        let seen = Arc::new(std::sync::Mutex::new(None));
+        let mut vault = Vault::open(dir.path()).unwrap();
+        let record = Arc::clone(&seen);
+        vault.set_save_hooks(
+            Box::new(move |path, text| {
+                *record.lock().unwrap() = Some(text.as_ptr() as usize);
+                Note::save_path(path, text)
+            }),
+            || {},
+        );
+
+        vault.request_save("A", Arc::clone(&text), 1).unwrap();
+        vault.wait_for_saves();
+
+        assert_eq!(*seen.lock().unwrap(), Some(text.as_ptr() as usize));
+        assert_eq!(Arc::strong_count(&text), 1, "the writer let go of it");
+    }
+
+    #[test]
     fn a_request_neither_waits_for_the_disk_nor_scans_and_the_links_follow_the_write() {
         let dir = temp_vault();
         std::fs::write(dir.path().join("A.md"), "old").unwrap();
         std::fs::write(dir.path().join("B.md"), "b").unwrap();
         let (mut vault, open) = held_vault(dir.path());
 
-        vault.request_save("A", "links to [[B]]".into(), 1).unwrap();
+        vault
+            .request_save("A", Arc::new("links to [[B]]".into()), 1)
+            .unwrap();
 
         assert_eq!(
             std::fs::read_to_string(dir.path().join("A.md")).unwrap(),
@@ -221,7 +247,9 @@ mod tests {
         std::fs::write(dir.path().join("A.md"), "old").unwrap();
         std::fs::write(dir.path().join("B.md"), "b").unwrap();
         let (mut vault, open) = held_vault(dir.path());
-        vault.request_save("A", "[[B]]".into(), 1).unwrap();
+        vault
+            .request_save("A", Arc::new("[[B]]".into()), 1)
+            .unwrap();
         open.send(()).unwrap();
         vault.wait_for_save_of("A");
 
@@ -236,7 +264,9 @@ mod tests {
         std::fs::write(dir.path().join("A.md"), "old").unwrap();
         std::fs::write(dir.path().join("B.md"), "b").unwrap();
         let (mut vault, open) = held_vault(dir.path());
-        vault.request_save("A", "see [[B]]".into(), 1).unwrap();
+        vault
+            .request_save("A", Arc::new("see [[B]]".into()), 1)
+            .unwrap();
         open.send(()).unwrap();
 
         let new_id = vault.rename_note("A", "Z").unwrap();
@@ -251,8 +281,12 @@ mod tests {
             std::fs::write(dir.path().join(format!("{name}.md")), "x").unwrap();
         }
         let (mut vault, open) = held_vault(dir.path());
-        vault.request_save("A", "[[B]]".into(), 1).unwrap();
-        vault.request_save("A", "[[C]]".into(), 2).unwrap();
+        vault
+            .request_save("A", Arc::new("[[B]]".into()), 1)
+            .unwrap();
+        vault
+            .request_save("A", Arc::new("[[C]]".into()), 2)
+            .unwrap();
         (0..2).for_each(|_| open.send(()).unwrap());
 
         vault.wait_for_saves();
@@ -267,7 +301,9 @@ mod tests {
         std::fs::write(dir.path().join("A.md"), "old").unwrap();
         std::fs::write(dir.path().join("B.md"), "b").unwrap();
         let (mut vault, open) = held_vault(dir.path());
-        vault.request_save("A", "see [[B]]".into(), 1).unwrap();
+        vault
+            .request_save("A", Arc::new("see [[B]]".into()), 1)
+            .unwrap();
         let release = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
             open.send(()).unwrap();
@@ -287,7 +323,7 @@ mod tests {
         let dir = temp_vault();
         std::fs::write(dir.path().join("A.md"), "old").unwrap();
         let (mut vault, open) = held_vault(dir.path());
-        vault.request_save("A", "new".into(), 1).unwrap();
+        vault.request_save("A", Arc::new("new".into()), 1).unwrap();
         let release = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
             open.send(()).unwrap();
@@ -316,8 +352,12 @@ mod tests {
             || {},
         );
         // The writer is held on "Busy", so the save of "A" is still queued.
-        vault.request_save("Busy", "busy".into(), 6).unwrap();
-        vault.request_save("A", "refused".into(), 7).unwrap();
+        vault
+            .request_save("Busy", Arc::new("busy".into()), 6)
+            .unwrap();
+        vault
+            .request_save("A", Arc::new("refused".into()), 7)
+            .unwrap();
         let release = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
             (0..3).for_each(|_| open.send(()).unwrap());
@@ -336,7 +376,7 @@ mod tests {
         let dir = temp_vault();
         std::fs::write(dir.path().join("A.md"), "old").unwrap();
         let (mut vault, open) = held_vault(dir.path());
-        vault.request_save("A", "new".into(), 1).unwrap();
+        vault.request_save("A", Arc::new("new".into()), 1).unwrap();
         let release = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
             open.send(()).unwrap();

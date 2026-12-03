@@ -3,6 +3,7 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use jade_core::{Vault, extract_wikilinks};
+use std::sync::Arc;
 use tempfile::TempDir;
 
 /// A typical note is ~500-2000 words; a worst-case one (e.g. an imported
@@ -86,6 +87,7 @@ fn bench_request_save(c: &mut Criterion) {
     };
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("Stress.md"), &text).unwrap();
+    let text = Arc::new(text);
     let mut vault = Vault::open(dir.path()).unwrap();
     let mut group = c.benchmark_group("Vault::request_save");
     group.sample_size(20);
@@ -95,7 +97,7 @@ fn bench_request_save(c: &mut Criterion) {
             for _ in 0..iterations {
                 vault.wait_for_saves();
                 let start = std::time::Instant::now();
-                vault.request_save("Stress", text.clone(), 0).unwrap();
+                vault.request_save("Stress", Arc::clone(&text), 0).unwrap();
                 spent += start.elapsed();
             }
             vault.wait_for_saves();
@@ -121,6 +123,7 @@ fn bench_collect_save(c: &mut Criterion) {
     for i in 0..1_000 {
         std::fs::write(dir.path().join(format!("Note {i}.md")), "[[Stress]]").unwrap();
     }
+    let text = Arc::new(text);
     let mut vault = Vault::open(dir.path()).unwrap();
     let mut group = c.benchmark_group("Vault::take_save_outcomes");
     group.sample_size(20);
@@ -128,7 +131,7 @@ fn bench_collect_save(c: &mut Criterion) {
         b.iter_custom(|iterations| {
             let mut spent = std::time::Duration::ZERO;
             for _ in 0..iterations {
-                vault.request_save("Stress", text.clone(), 0).unwrap();
+                vault.request_save("Stress", Arc::clone(&text), 0).unwrap();
                 vault.wait_for_save_of("Stress");
                 let start = std::time::Instant::now();
                 vault.take_save_outcomes(Some("Stress"));

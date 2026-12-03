@@ -280,6 +280,12 @@ fn an_edit_made_while_a_save_is_written_keeps_the_tab_dirty(cx: &mut TestAppCont
         is_dirty(cx, &app, 0),
         "the written text lacks the last edit"
     );
+    // The writer holds the text as it was at the save, not the live buffer (#239).
+    let written = std::fs::read_to_string(dir.path().join("A.md")).unwrap();
+    assert!(
+        written.contains('x') && !written.contains('y'),
+        "{written:?}"
+    );
 
     gate.send(()).unwrap();
     autosave(cx, &app);

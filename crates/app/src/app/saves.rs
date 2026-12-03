@@ -91,7 +91,7 @@ impl JadeApp {
     /// (#239); the vault's links follow once the writer has scanned it.
     pub(super) fn request_save(&mut self, ix: usize, cx: &mut Context<Self>) -> Result<(), ()> {
         let tab = &self.tabs[ix];
-        let text = debug_server::faults::saved(tab.editor.read(cx).buffer().text()).into_owned();
+        let text = debug_server::faults::saved(tab.editor.read(cx).buffer().snapshot());
         let (id, tag) = (tab.note_id.clone(), tab.edits);
         match self.vault.request_save(&id, text, tag) {
             Ok(()) => {
