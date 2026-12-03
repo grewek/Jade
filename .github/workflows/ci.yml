@@ -10,7 +10,7 @@ name: CI
 #
 # The image is pinned: a newer one brings another Mesa, and with it another
 # lavapipe, which the acceptance catalog runs on. Raising it is its own PR,
-# with CI green.
+# with a hand-started full run (`workflow_dispatch`) green.
 
 on:
   pull_request:
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
