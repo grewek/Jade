@@ -102,6 +102,9 @@ pub(crate) fn run(cli_vault: Option<PathBuf>) {
         // two frames, and its reply waits only for the frames that follow.
         if let Some(step) = super::clock::take_step() {
             cx.advance_clock(step);
+            // What became due (the autosave) is on disk before the reply.
+            cx.run_until_parked();
+            cx.update(|cx| app.update(cx, |app, cx| app.settle_saves(cx)));
         }
         let _ = cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
