@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -14,21 +15,45 @@ pub struct Outcome {
     pub path: PathBuf,
     pub tag: u64,
     pub result: io::Result<()>,
+    request: u64,
 }
 
 /// Writes `text` to `path`; the real one is [`crate::Note::save_path`].
 pub type WriteFn = Box<dyn Fn(&Path, &str) -> io::Result<()> + Send + 'static>;
 
-struct Job {
+/// One request, from [`Writer::submit`] to its [`Outcome`].
+struct Save {
     path: PathBuf,
-    text: String,
     tag: u64,
+    /// Unique per writer, unlike the caller's tag.
+    request: u64,
+}
+
+impl Save {
+    fn finish(self, result: io::Result<()>) -> Outcome {
+        Outcome {
+            path: self.path,
+            tag: self.tag,
+            result,
+            request: self.request,
+        }
+    }
+
+    fn lost(self) -> Outcome {
+        self.finish(Err(io::Error::other("the save thread stopped")))
+    }
+}
+
+struct Job {
+    save: Save,
+    text: String,
 }
 
 #[derive(Default)]
 struct State {
     queue: VecDeque<Job>,
-    running: Option<PathBuf>,
+    running: Option<Save>,
+    requests: u64,
     done: Vec<Outcome>,
     dead: bool,
     closing: bool,
@@ -37,9 +62,16 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
+    on_done: Box<dyn Fn() + Send + Sync>,
 }
 
 impl Shared {
+    /// Runs `on_done`; call without the lock. A panic in it is contained: this
+    /// runs while the writer thread unwinds, where a second one would abort.
+    fn announce(&self) {
+        let _ = catch_unwind(AssertUnwindSafe(|| (self.on_done)()));
+    }
+
     /// A panic never happens while the lock is held (writing is outside it),
     /// but a poisoned lock is still taken: the state is consistent.
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -60,42 +92,39 @@ impl Drop for Reaper {
         if !std::thread::panicking() {
             return;
         }
-        let mut state = self.0.lock();
-        state.dead = true;
-        let lost = state
-            .running
-            .take()
-            .into_iter()
-            .map(|path| (path, 0))
-            .chain(
-                std::mem::take(&mut state.queue)
-                    .into_iter()
-                    .map(|job| (job.path, job.tag)),
-            );
-        let outcomes: Vec<Outcome> = lost.map(|(path, tag)| died(path, tag)).collect();
-        state.done.extend(outcomes);
-        self.0.changed.notify_all();
+        {
+            let mut state = self.0.lock();
+            state.dead = true;
+            let queued = std::mem::take(&mut state.queue);
+            let lost: Vec<Outcome> = state
+                .running
+                .take()
+                .into_iter()
+                .chain(queued.into_iter().map(|job| job.save))
+                .map(Save::lost)
+                .collect();
+            state.done.extend(lost);
+            self.0.changed.notify_all();
+        }
+        self.0.announce();
     }
 }
 
-fn died(path: PathBuf, tag: u64) -> Outcome {
-    let result = Err(io::Error::other("the save thread stopped"));
-    Outcome { path, tag, result }
-}
-
 impl Writer {
-    /// `on_done` runs on the writer thread after each finished save, to wake
-    /// whoever collects the outcomes.
-    pub fn new(write: WriteFn, on_done: impl Fn() + Send + 'static) -> io::Result<Self> {
+    /// `on_done` runs after each finished or failed save, to wake whoever
+    /// collects the outcomes: on the writer thread, or in [`Self::submit`]
+    /// once that thread is dead.
+    pub fn new(write: WriteFn, on_done: impl Fn() + Send + Sync + 'static) -> io::Result<Self> {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             changed: Condvar::new(),
+            on_done: Box::new(on_done),
         });
         let thread = {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new()
                 .name("jade-save".into())
-                .spawn(move || run(&shared, &write, &on_done))?
+                .spawn(move || run(&shared, &write))?
         };
         Ok(Self {
             shared,
@@ -103,19 +132,28 @@ impl Writer {
         })
     }
 
-    /// Queues `text` for `path`. A save of the same note that has not started
-    /// yet is replaced: only the newest text is ever written.
-    pub fn submit(&self, path: PathBuf, text: String, tag: u64) {
+    /// Queues `text` for `path` and returns the request's number. A save of
+    /// the same note that has not started yet is replaced: only the newest
+    /// text is ever written.
+    pub fn submit(&self, path: PathBuf, text: String, tag: u64) -> u64 {
         let mut state = self.shared.lock();
-        if state.dead {
-            state.done.push(died(path, tag));
-        } else if let Some(job) = state.queue.iter_mut().find(|job| job.path == path) {
-            job.text = text;
-            job.tag = tag;
+        state.requests += 1;
+        let request = state.requests;
+        let save = Save { path, tag, request };
+        let dead = state.dead;
+        if dead {
+            state.done.push(save.lost());
+        } else if let Some(job) = state.queue.iter_mut().find(|j| j.save.path == save.path) {
+            *job = Job { save, text };
         } else {
-            state.queue.push_back(Job { path, text, tag });
+            state.queue.push_back(Job { save, text });
         }
         self.shared.changed.notify_all();
+        drop(state);
+        if dead {
+            self.shared.announce();
+        }
+        request
     }
 
     /// Blocks until no save of `path` is queued or running.
@@ -150,6 +188,13 @@ impl Writer {
         state.done = kept;
         taken
     }
+
+    /// The outcome of one request, if it has finished.
+    pub fn take_request(&self, request: u64) -> Option<Outcome> {
+        let mut state = self.shared.lock();
+        let index = state.done.iter().position(|o| o.request == request)?;
+        Some(state.done.remove(index))
+    }
 }
 
 fn busy(state: &State, path: Option<&Path>) -> bool {
@@ -157,7 +202,8 @@ fn busy(state: &State, path: Option<&Path>) -> bool {
         return false;
     }
     let is = |other: &Path| path.is_none_or(|path| path == other);
-    state.running.as_deref().is_some_and(is) || state.queue.iter().any(|job| is(&job.path))
+    state.running.as_ref().is_some_and(|save| is(&save.path))
+        || state.queue.iter().any(|job| is(&job.save.path))
 }
 
 impl Drop for Writer {
@@ -171,15 +217,16 @@ impl Drop for Writer {
     }
 }
 
-fn run(shared: &Arc<Shared>, write: &WriteFn, on_done: &dyn Fn()) {
+fn run(shared: &Arc<Shared>, write: &WriteFn) {
     let _reaper = Reaper(Arc::clone(shared));
     loop {
-        let job = {
+        let (path, text) = {
             let mut state = shared.lock();
             loop {
-                if let Some(job) = state.queue.pop_front() {
-                    state.running = Some(job.path.clone());
-                    break job;
+                if let Some(Job { save, text }) = state.queue.pop_front() {
+                    let path = save.path.clone();
+                    state.running = Some(save);
+                    break (path, text);
                 }
                 if state.closing {
                     return;
@@ -190,18 +237,15 @@ fn run(shared: &Arc<Shared>, write: &WriteFn, on_done: &dyn Fn()) {
                     .unwrap_or_else(|e| e.into_inner());
             }
         };
-        let result = write(&job.path, &job.text);
+        let result = write(&path, &text);
         {
             let mut state = shared.lock();
-            state.running = None;
-            state.done.push(Outcome {
-                path: job.path,
-                tag: job.tag,
-                result,
-            });
+            if let Some(save) = state.running.take() {
+                state.done.push(save.finish(result));
+            }
             shared.changed.notify_all();
         }
-        on_done();
+        (shared.on_done)();
     }
 }
 
@@ -286,16 +330,26 @@ mod tests {
 
     #[test]
     fn a_writer_that_panics_fails_the_save_and_every_later_one() {
-        let write: WriteFn = Box::new(|_, _| panic!("writer bug"));
-        let writer = Writer::new(write, || {}).unwrap();
+        let (open, gate) = mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        let write: WriteFn = Box::new(move |_, _| {
+            gate.lock().unwrap().recv().ok();
+            panic!("writer bug")
+        });
+        let (woke, wakes) = mpsc::channel();
+        let writer = Writer::new(write, move || woke.send(()).unwrap()).unwrap();
         writer.submit(path("a"), "t".into(), 1);
         writer.submit(path("b"), "t".into(), 2);
-        writer.wait_idle();
+        open.send(()).unwrap();
+        let patience = std::time::Duration::from_secs(10);
+        wakes
+            .recv_timeout(patience)
+            .expect("told of the lost saves");
         writer.submit(path("c"), "t".into(), 3);
+        wakes.try_recv().expect("told of a later save at once");
         let done = writer.take_done(None);
-        let mut paths: Vec<_> = done.iter().map(|o| o.path.clone()).collect();
-        paths.sort();
-        assert_eq!(paths, [path("a"), path("b"), path("c")]);
+        let lost: Vec<_> = done.iter().map(|o| (o.path.clone(), o.tag)).collect();
+        assert_eq!(lost, [(path("a"), 1), (path("b"), 2), (path("c"), 3)]);
         assert!(done.iter().all(|o| o.result.is_err()));
     }
 
