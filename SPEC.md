@@ -25,7 +25,7 @@ A document is a sequence of **blocks**. **Container blocks** hold other blocks; 
 
 | ID | Rule |
 |---|---|
-| B-LINE-1 | **Line endings:** `\n`, `\r\n` and a lone `\r` each end a line (CommonMark). A block's source range never includes a line ending, and Jade never rewrites one (P-1). |
+| B-LINE-1 | **Line endings:** `\n`, `\r\n` and a lone `\r` each end a line (CommonMark). A block's source range never includes a line ending, and Jade never rewrites one (P-1). **Not met yet:** the old line path reads a lone `\r` as a character. |
 
 ## 3. Blocks
 
@@ -213,7 +213,7 @@ Text that flows beside the table and continues below it at full width.
 | ID | Rule |
 |---|---|
 | B-TAG-1 | **A tag line is the whole line**, starting in column 0: `<jade-NAME ATTRS>` or `</jade-NAME>`, nothing else on the line. Names: `columns`, `column`, `aside`, `float`. |
-| B-TAG-2 | **Attributes:** `name="value"`, separated by single spaces, double quotes only, no escapes. |
+| B-TAG-2 | **Attributes:** `name="value"`, separated by single spaces, double quotes only, no escapes. A name starts with a letter and holds letters, digits, `-` and `_`. |
 | B-TAG-3 | **A line that breaks B-TAG-1 or B-TAG-2 is text** (shown as written, with the open-construct hint). An unknown attribute is kept in the file and ignored. |
 
 ### 4.2 Precedence

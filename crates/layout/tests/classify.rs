@@ -116,7 +116,7 @@ fn only_space_and_tab_are_white_space_never_unicode_white_space() {
 }
 
 #[test]
-fn b_tag_2_an_attribute_name_starts_with_a_letter() {
+fn b_tag_2_an_attribute_name_starts_with_a_letter_else_the_line_is_text() {
     assert!(container_tag("<jade-aside side=\"left\">") && container_tag("<jade-aside a-1=\"\">"));
     assert!(!container_tag("<jade-aside -=\"\">") && !container_tag("<jade-aside 1a=\"\">"));
 }

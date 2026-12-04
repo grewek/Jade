@@ -143,7 +143,7 @@ fn attributes_ok(mut rest: &str) -> bool {
         let Some((_, after)) = after.split_once('"') else {
             return false;
         };
-        // SPEC is silent on names; they start with a letter.
+        // A name starts with a letter (B-TAG-2).
         let word = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
         if !name.starts_with(|c: char| c.is_ascii_alphabetic()) || !name.bytes().all(word) {
             return false;
