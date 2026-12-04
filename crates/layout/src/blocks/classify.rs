@@ -117,7 +117,6 @@ pub fn formula_line(line: &str) -> Option<Formula<'_>> {
 }
 
 /// Whether `line` is a container tag line in strict form (B-TAG-1, B-TAG-2).
-/// Whether its container exists is for the container stage to say.
 pub fn container_tag(line: &str) -> bool {
     let Some(body) = line.strip_prefix('<').and_then(|l| l.strip_suffix('>')) else {
         return false;
@@ -145,7 +144,7 @@ fn attributes_ok(mut rest: &str) -> bool {
         let Some((_, after)) = after.split_once('"') else {
             return false;
         };
-        // SPEC is silent on names: they start with a letter.
+        // SPEC is silent on names; they start with a letter.
         let word = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
         if !name.starts_with(|c: char| c.is_ascii_alphabetic()) || !name.bytes().all(word) {
             return false;

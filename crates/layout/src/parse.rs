@@ -18,11 +18,8 @@ pub fn parse(text: &str) -> Tree {
         let (kind, count) = blocks::read(&mut lines);
         assert!(count >= 1, "a block takes at least its first line");
         // Trailing blank lines belong to no block.
-        let last = (0..count)
-            .rev()
-            .filter_map(|k| lines.line(k))
-            .find(|l| !is_blank(l.text));
-        let last = last.expect("a block holds a non-blank line");
+        let last = (0..count).rev().filter_map(|k| lines.line(k));
+        let last = last.find(|l| !is_blank(l.text)).expect("a non-blank line");
         let end = last.at + last.text.len();
         tree.push(Block {
             kind,
