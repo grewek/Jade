@@ -5,5 +5,9 @@ edition = "2024"
 
 [dependencies]
 
+[dev-dependencies]
+# The differential test only (#141, approved 2026-12-03); never a dependency.
+pulldown-cmark = { version = "=0.13.6", default-features = false }
+
 [lints]
 workspace = true
