@@ -113,6 +113,11 @@ fn the_three_block_types_agree_on_the_examples() {
     }
 }
 
+/// Whether `line` opens a fence, whatever its indentation.
+fn fence_line(line: &str) -> bool {
+    line.trim_start().starts_with(['`', '~'])
+}
+
 /// A small deterministic generator (xorshift), so a failure repeats.
 struct Rng(u64);
 
@@ -189,7 +194,10 @@ fn generated_notes_agree_with_commonmark() {
         }
         // pulldown-cmark mishandles a lone CR inside a code block; the
         // same notes are covered with LF and CRLF only.
-        if text.contains(['`', '~', '\t']) || text.contains("    ") {
+        if text
+            .split(['\r', '\n'])
+            .any(|l| fence_line(l) || l.starts_with("    ") || l.starts_with('\t'))
+        {
             text = text
                 .replace("\r\n", "\u{1}")
                 .replace('\r', "\n")
