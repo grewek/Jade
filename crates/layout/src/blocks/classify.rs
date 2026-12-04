@@ -110,8 +110,7 @@ pub fn formula_line(line: &str) -> Option<Formula<'_>> {
         Some(body) if !is_blank(&rest[..body]) && is_blank(&rest[body + 2..]) => {
             Some(Formula::OneLine)
         }
-        // `$$…$$` inside text is inline display math (§5); an empty pair is
-        // text (B-MATH-5, the one place that rule is applied to one line).
+        // Inline display math (§5), or an empty pair: text (B-MATH-5).
         Some(_) => None,
     }
 }

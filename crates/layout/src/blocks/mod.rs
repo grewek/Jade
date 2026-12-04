@@ -7,8 +7,8 @@
 //! Stage 2 builds three types: paragraph, heading and thematic break. Every
 //! other construct of `SPEC.md` is delimited here, so these three end where
 //! the spec says, but is only a [`Kind::Deferred`] block until its stage.
-//! Quotes, lists, tables and reference definitions are not delimited yet
-//! (step 141-2b): their lines are paragraph text until then.
+//! Quotes, lists, tables and reference definitions (step 141-2b) are
+//! paragraph text until then.
 
 pub mod classify;
 mod deferred;

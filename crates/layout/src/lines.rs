@@ -62,8 +62,7 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// Only space and tab are white space for the Markdown grammar, never
-/// Unicode white space such as U+00A0.
+/// Blank in the grammar's sense: only spaces and tabs, never U+00A0 and kin.
 pub fn is_blank(line: &str) -> bool {
     trim_end(line).is_empty()
 }
