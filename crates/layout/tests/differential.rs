@@ -15,6 +15,8 @@
 //! - K10 / K34 / B-TAG-*: container tag lines end a paragraph and an
 //!   unfinished `$$`; CommonMark reads them as HTML.
 //! - B-MATH-*: `$$` blocks are not CommonMark.
+//! - pulldown-cmark mishandles a lone CR inside a code block (a fence or
+//!   indented-code line): such notes are generated with LF and CRLF only.
 //! - pulldown-cmark does not close a fence on a closer followed by a tab,
 //!   which CommonMark 0.31.2 allows (classify.rs tests pin Jade's side).
 //! - Quotes, lists, tables and reference definitions are not delimited yet

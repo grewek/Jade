@@ -213,7 +213,7 @@ Text that flows beside the table and continues below it at full width.
 | ID | Rule |
 |---|---|
 | B-TAG-1 | **A tag line is the whole line**, starting in column 0: `<jade-NAME ATTRS>` or `</jade-NAME>`, nothing else on the line. Names: `columns`, `column`, `aside`, `float`. |
-| B-TAG-2 | **Attributes:** `name="value"`, separated by single spaces, double quotes only, no escapes. A name starts with a letter and holds letters, digits, `-` and `_`. |
+| B-TAG-2 | **Attributes:** `name="value"`, separated by single spaces, double quotes only, no escapes. A name starts with an ASCII letter and holds ASCII letters, digits, `-` and `_`. |
 | B-TAG-3 | **A line that breaks B-TAG-1 or B-TAG-2 is text** (shown as written, with the open-construct hint). An unknown attribute is kept in the file and ignored. |
 
 ### 4.2 Precedence
