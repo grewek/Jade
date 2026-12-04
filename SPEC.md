@@ -23,6 +23,10 @@ A document is a sequence of **blocks**. **Container blocks** hold other blocks; 
 |---|---|
 | list, list item, blockquote, callout, columns, column, aside, float | paragraph, heading, thematic break, code block, formula block, table, image block, reference definition |
 
+| ID | Rule |
+|---|---|
+| B-LINE-1 | **Line endings:** `\n`, `\r\n` and a lone `\r` each end a line (CommonMark). A block's source range never includes a line ending, and Jade never rewrites one (P-1). |
+
 ## 3. Blocks
 
 ### 3.1 Nesting

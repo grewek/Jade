@@ -3,7 +3,7 @@
 //! the same line. Anything that needs to ask whether a line is of a kind asks
 //! here.
 
-use crate::lines::{indent_of, is_blank};
+use crate::lines::{indent_of, is_blank, trim_end};
 
 /// How far a `$$` opener looks for its closer (B-MATH-2).
 pub const FORMULA_LOOKAHEAD: usize = 256;
@@ -24,7 +24,7 @@ pub fn atx_heading(line: &str) -> bool {
 /// A `=` or `-` line that turns the paragraph above it into a heading
 /// (B-HEAD-2: a `---` under a paragraph is this, not a thematic break).
 pub fn setext_underline(line: &str) -> bool {
-    let Some(rest) = unindented(line).map(str::trim_end) else {
+    let Some(rest) = unindented(line).map(trim_end) else {
         return false;
     };
     !rest.is_empty() && (rest.bytes().all(|b| b == b'=') || rest.bytes().all(|b| b == b'-'))
@@ -72,7 +72,7 @@ pub fn fence_opener(line: &str) -> Option<Fence> {
 }
 
 pub fn fence_closer(line: &str, open: Fence) -> bool {
-    let Some(rest) = unindented(line).map(str::trim_end) else {
+    let Some(rest) = unindented(line).map(trim_end) else {
         return false;
     };
     rest.len() >= open.len && rest.bytes().all(|b| b == open.byte)
@@ -80,11 +80,12 @@ pub fn fence_closer(line: &str, open: Fence) -> bool {
 
 /// What a line starting with `$$` is (B-MATH-1, B-MATH-2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Formula {
+pub enum Formula<'a> {
     /// The whole line is `$$…$$`.
     OneLine,
-    /// An opener; whether a closer follows is for the lines below to say.
-    Opener,
+    /// An opener, with the rest of its line; whether a closer follows is for
+    /// the lines below to say.
+    Opener { rest: &'a str },
 }
 
 /// The first unescaped `$$` in `text`, as a byte offset.
@@ -102,15 +103,15 @@ pub fn find_dollars(text: &str) -> Option<usize> {
     None
 }
 
-pub fn formula_line(line: &str) -> Option<Formula> {
+pub fn formula_line(line: &str) -> Option<Formula<'_>> {
     let rest = unindented(line)?.strip_prefix("$$")?;
     match find_dollars(rest) {
-        None => Some(Formula::Opener),
-        Some(body) if !rest[..body].trim().is_empty() && rest[body + 2..].trim().is_empty() => {
+        None => Some(Formula::Opener { rest }),
+        Some(body) if !is_blank(&rest[..body]) && is_blank(&rest[body + 2..]) => {
             Some(Formula::OneLine)
         }
         // `$$…$$` inside text is inline display math (§5); an empty pair is
-        // text (B-MATH-5).
+        // text (B-MATH-5, the one place that rule is applied to one line).
         Some(_) => None,
     }
 }
@@ -144,8 +145,9 @@ fn attributes_ok(mut rest: &str) -> bool {
         let Some((_, after)) = after.split_once('"') else {
             return false;
         };
+        // SPEC is silent on names: they start with a letter.
         let word = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
-        if name.is_empty() || !name.bytes().all(word) {
+        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) || !name.bytes().all(word) {
             return false;
         }
         rest = after;

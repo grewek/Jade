@@ -40,7 +40,7 @@ impl Tree {
             let Some(body) = text.get(start..end) else {
                 return false;
             };
-            (start == 0 || text.as_bytes()[start - 1] == b'\n')
+            (start == 0 || matches!(text.as_bytes()[start - 1], b'\n' | b'\r'))
                 && matches!(text.as_bytes().get(end), None | Some(b'\n' | b'\r'))
                 && body.split('\n').next().is_some_and(|l| !is_blank(l))
                 && body.rsplit('\n').next().is_some_and(|l| !is_blank(l))

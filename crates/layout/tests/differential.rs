@@ -15,6 +15,8 @@
 //! - K10 / K34 / B-TAG-*: container tag lines end a paragraph and an
 //!   unfinished `$$`; CommonMark reads them as HTML.
 //! - B-MATH-*: `$$` blocks are not CommonMark.
+//! - pulldown-cmark does not close a fence on a closer followed by a tab,
+//!   which CommonMark 0.31.2 allows (classify.rs tests pin Jade's side).
 //! - Quotes, lists, tables and reference definitions are not delimited yet
 //!   (step 141-2b, which brings its own differential cases), so the generated
 //!   lines contain none of them.
@@ -23,7 +25,7 @@
 
 use jade_layout::blocks::Kind;
 use jade_layout::parse::parse;
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Options, Parser, Tag};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Shape {
@@ -37,7 +39,7 @@ type Found = Vec<(Shape, usize, usize)>;
 
 /// `start..end` moved to whole lines, without trailing white space.
 fn whole_lines(text: &str, start: usize, end: usize) -> (usize, usize) {
-    let start = text[..start].rfind('\n').map_or(0, |i| i + 1);
+    let start = text[..start].rfind(['\n', '\r']).map_or(0, |i| i + 1);
     (start, start + text[start..end].trim_end().len())
 }
 
@@ -74,7 +76,7 @@ fn commonmark(text: &str) -> Found {
         };
         match event {
             Event::Start(_) => depth += 1,
-            Event::End(TagEnd::Item) | Event::End(_) => depth -= 1,
+            Event::End(_) => depth -= 1,
             _ => {}
         }
         if let Some(shape) = shape {
@@ -158,15 +160,42 @@ const LINES: &[&str] = &[
     "***bold***",
     "Foo  ",
     "=",
+    "**",
+    "__",
+    "```\u{a0}",
+    "---\u{a0}",
+    "===\u{3000}",
+    "#\theading",
+    "\t```",
+    "\u{a0}",
+    "foo\u{a0}",
+    "# \u{a0}",
+    "***\t",
 ];
+
+const BREAKS: &[&str] = &["\n", "\n", "\n", "\r\n", "\r"];
 
 #[test]
 fn generated_notes_agree_with_commonmark() {
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     for _ in 0..40_000 {
         let count = 1 + rng.below(8);
-        let lines: Vec<&str> = (0..count).map(|_| LINES[rng.below(LINES.len())]).collect();
-        assert_agree(&lines.join("\n"));
+        let mut text = String::new();
+        for i in 0..count {
+            if i > 0 {
+                text.push_str(BREAKS[rng.below(BREAKS.len())]);
+            }
+            text.push_str(LINES[rng.below(LINES.len())]);
+        }
+        // pulldown-cmark mishandles a lone CR inside a code block; the
+        // same notes are covered with LF and CRLF only.
+        if text.contains(['`', '~', '\t']) || text.contains("    ") {
+            text = text
+                .replace("\r\n", "\u{1}")
+                .replace('\r', "\n")
+                .replace('\u{1}', "\r\n");
+        }
+        assert_agree(&text);
     }
 }
 
@@ -181,9 +210,23 @@ fn k35_a_raw_html_line_is_text_that_does_not_swallow_the_markdown_after_it() {
 }
 
 #[test]
-fn k10_k34_a_container_tag_line_ends_a_paragraph_commonmark_reads_it_as_html() {
+fn k10_k34_a_container_tag_line_is_a_block_of_its_own_commonmark_reads_it_as_html() {
+    // Under a paragraph line CommonMark reads it as inline HTML of the paragraph.
     let text = "foo\n<jade-columns>\nbar\n";
-    let own = jade(text);
-    assert_eq!(own.len(), 3, "{own:?}");
-    assert_ne!(own, commonmark(text));
+    assert_eq!(
+        jade(text),
+        [
+            (Shape::Paragraph, 0, 3),
+            (Shape::Other, 4, 18),
+            (Shape::Paragraph, 19, 22)
+        ]
+    );
+    assert_eq!(commonmark(text), [(Shape::Paragraph, 0, 22)]);
+    // At a block start it opens an HTML block that takes the next line.
+    let text = "<jade-columns>\nbar\n";
+    assert_eq!(
+        jade(text),
+        [(Shape::Other, 0, 14), (Shape::Paragraph, 15, 18)]
+    );
+    assert_eq!(commonmark(text), [(Shape::Other, 0, 18)]);
 }

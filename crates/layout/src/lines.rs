@@ -12,15 +12,16 @@ pub struct Line<'a> {
 /// The line starting at `at`, which is inside `text`.
 fn line_at(text: &str, at: usize) -> Line<'_> {
     assert!(at < text.len());
-    let (end, next) = match text[at..].find('\n') {
-        Some(i) => (at + i, at + i + 1),
-        None => (text.len(), text.len()),
-    };
-    let line = text[at..end].strip_suffix('\r').unwrap_or(&text[at..end]);
+    // `\n`, `\r\n` and a lone `\r` each end a line (B-LINE-1).
+    let bytes = text.as_bytes();
+    let end = (at..bytes.len())
+        .find(|&i| matches!(bytes[i], b'\n' | b'\r'))
+        .unwrap_or(bytes.len());
+    let crlf = bytes.get(end) == Some(&b'\r') && bytes.get(end + 1) == Some(&b'\n');
     Line {
         at,
-        text: line,
-        next,
+        text: &text[at..end],
+        next: (end + if crlf { 2 } else { 1 }).min(bytes.len()),
     }
 }
 
@@ -61,8 +62,15 @@ impl<'a> Lines<'a> {
     }
 }
 
+/// Only space and tab are white space for the Markdown grammar, never
+/// Unicode white space such as U+00A0.
 pub fn is_blank(line: &str) -> bool {
-    line.bytes().all(|b| matches!(b, b' ' | b'\t'))
+    trim_end(line).is_empty()
+}
+
+/// `line` without trailing spaces and tabs.
+pub fn trim_end(line: &str) -> &str {
+    line.trim_end_matches([' ', '\t'])
 }
 
 /// The width of the leading white space in columns; a tab goes to the next

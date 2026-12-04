@@ -22,12 +22,13 @@ pub fn parse(text: &str) -> Tree {
             .rev()
             .filter_map(|k| lines.line(k))
             .find(|l| !is_blank(l.text));
-        let end = last.map_or(first.at + first.text.len(), |l| l.at + l.text.len());
+        let last = last.expect("a block holds a non-blank line");
+        let end = last.at + last.text.len();
         tree.push(Block {
             kind,
             range: first.at..end,
         });
-        pos = lines.line(count - 1).map_or(text.len(), |l| l.next);
+        pos = lines.line(count - 1).expect("a block's lines exist").next;
     }
     tree
 }

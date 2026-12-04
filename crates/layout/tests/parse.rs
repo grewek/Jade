@@ -160,3 +160,41 @@ fn i_html_1_raw_html_is_text() {
         [(Kind::Paragraph, "<!-- c -->\nb")]
     );
 }
+
+#[test]
+fn b_line_1_a_lone_cr_ends_a_line_like_lf_and_crlf() {
+    assert_eq!(
+        blocks("a\rb\r\r# h\r\n\r\nc"),
+        [
+            (Kind::Paragraph, "a\rb"),
+            (Kind::Heading, "# h"),
+            (Kind::Paragraph, "c")
+        ]
+    );
+    assert_eq!(blocks("a\r\rb").len(), 2);
+}
+
+#[test]
+fn b_math_2_a_one_line_formula_under_a_paragraph_line_interrupts_it() {
+    assert_eq!(
+        blocks("a\n$$x$$\nb"),
+        [
+            (Kind::Paragraph, "a"),
+            (DEFERRED(Construct::Formula), "$$x$$"),
+            (Kind::Paragraph, "b"),
+        ]
+    );
+    // Text after the pair makes it inline display math, which does not.
+    assert_eq!(blocks("a\n$$x$$ y\nb").len(), 1);
+}
+
+#[test]
+fn unicode_white_space_is_no_white_space_for_fences_and_underlines() {
+    // A no-break space after a closing fence keeps the fence open.
+    assert_eq!(blocks("```\nx\n```\u{a0}\ny").len(), 1);
+    assert_eq!(
+        blocks("foo\n---\u{a0}"),
+        [(Kind::Paragraph, "foo\n---\u{a0}")]
+    );
+    assert_eq!(blocks("$$\n\u{a0}\n$$")[0].0, DEFERRED(Construct::Formula));
+}

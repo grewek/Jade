@@ -53,8 +53,11 @@ fn fences_open_with_three_and_close_with_as_many_of_the_same_character() {
 
 #[test]
 fn b_math_1_a_formula_line_starts_with_two_dollars_after_at_most_three_spaces() {
-    assert_eq!(formula_line("$$"), Some(Formula::Opener));
-    assert_eq!(formula_line("   $$ x"), Some(Formula::Opener));
+    assert_eq!(formula_line("$$"), Some(Formula::Opener { rest: "" }));
+    assert_eq!(
+        formula_line("   $$ x"),
+        Some(Formula::Opener { rest: " x" })
+    );
     assert_eq!(formula_line("    $$"), None);
 }
 
@@ -66,7 +69,10 @@ fn b_math_2_a_line_that_is_all_dollars_pairs_is_a_one_line_formula() {
     assert_eq!(formula_line("$$$$"), None);
     // B-MATH-5: nothing but blank space between the pair is no formula.
     assert_eq!(formula_line("$$   $$"), None);
-    assert_eq!(formula_line(r"$$ \$$ x"), Some(Formula::Opener));
+    assert_eq!(
+        formula_line(r"$$ \$$ x"),
+        Some(Formula::Opener { rest: r" \$$ x" })
+    );
 }
 
 #[test]
@@ -94,4 +100,23 @@ fn b_tag_1_a_tag_line_is_the_whole_line_from_column_0_in_strict_form() {
     ] {
         assert!(!container_tag(line), "{line:?}");
     }
+}
+
+#[test]
+fn only_space_and_tab_are_white_space_never_unicode_white_space() {
+    let open = fence_opener("```").unwrap();
+    assert!(!fence_closer("```\u{a0}", open) && fence_closer("``` \t", open));
+    assert!(!setext_underline("---\u{a0}") && !setext_underline("===\u{3000}"));
+    assert_eq!(
+        formula_line("$$\u{a0}$$"),
+        Some(Formula::OneLine),
+        "not blank, so a formula"
+    );
+    assert!(!thematic_break("***\u{a0}") && !atx_heading("#\u{a0}a"));
+}
+
+#[test]
+fn b_tag_2_an_attribute_name_starts_with_a_letter() {
+    assert!(container_tag("<jade-aside side=\"left\">") && container_tag("<jade-aside a-1=\"\">"));
+    assert!(!container_tag("<jade-aside -=\"\">") && !container_tag("<jade-aside 1a=\"\">"));
 }

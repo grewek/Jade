@@ -47,9 +47,7 @@ pub enum Construct {
 /// The block that starts at line 0 (not blank) and the number of lines it
 /// takes, trailing blank lines possibly included.
 pub fn read(lines: &mut Lines<'_>) -> (Kind, usize) {
-    let Some(first) = lines.line(0) else {
-        return (Kind::Paragraph, 1);
-    };
+    let first = lines.line(0).expect("a block starts at a line");
     let text = first.text;
     let deferred = |construct, count| (Kind::Deferred(construct), count);
     if indented_code(text) {
@@ -60,7 +58,7 @@ pub fn read(lines: &mut Lines<'_>) -> (Kind, usize) {
     }
     match formula_line(text) {
         Some(Formula::OneLine) => return deferred(Construct::Formula, 1),
-        Some(Formula::Opener) => {
+        Some(Formula::Opener { .. }) => {
             if let Some(count) = deferred::formula(lines, 0) {
                 return deferred(Construct::Formula, count);
             }
@@ -90,5 +88,9 @@ fn interrupts(lines: &mut Lines<'_>, k: usize) -> bool {
         || atx_heading(text)
         || fence_opener(text).is_some()
         || thematic_break(text)
-        || (formula_line(text) == Some(Formula::Opener) && deferred::formula(lines, k).is_some())
+        || match formula_line(text) {
+            Some(Formula::OneLine) => true,
+            Some(Formula::Opener { .. }) => deferred::formula(lines, k).is_some(),
+            None => false,
+        }
 }

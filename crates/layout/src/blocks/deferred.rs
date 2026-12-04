@@ -2,8 +2,8 @@
 //! never a paragraph or a heading.
 
 use super::classify::{
-    FORMULA_LOOKAHEAD, Fence, container_tag, fence_closer, fence_opener, find_dollars,
-    indented_code,
+    FORMULA_LOOKAHEAD, Fence, Formula, container_tag, fence_closer, fence_opener, find_dollars,
+    formula_line, indented_code,
 };
 use crate::lines::{Lines, is_blank};
 
@@ -36,8 +36,10 @@ pub fn indented_code_run(lines: &mut Lines<'_>) -> usize {
 /// (B-MATH-2). A blank line, a code fence or a container tag line before it
 /// makes the opener text (B-MATH-3, K34).
 pub fn formula(lines: &mut Lines<'_>, k: usize) -> Option<usize> {
-    let opener = lines.line(k)?.text;
-    let after_opener = opener.trim_start().strip_prefix("$$").unwrap_or("");
+    let first = lines.line(k)?.text;
+    let Some(Formula::Opener { rest }) = formula_line(first) else {
+        return None;
+    };
     for ahead in 1..=FORMULA_LOOKAHEAD {
         let text = lines.line(k + ahead)?.text;
         if is_blank(text) || fence_opener(text).is_some() || container_tag(text) {
@@ -45,8 +47,7 @@ pub fn formula(lines: &mut Lines<'_>, k: usize) -> Option<usize> {
         }
         if let Some(close) = find_dollars(text) {
             // Only the first line can still be empty (B-MATH-5).
-            let empty =
-                ahead == 1 && after_opener.trim().is_empty() && text[..close].trim().is_empty();
+            let empty = ahead == 1 && is_blank(rest) && is_blank(&text[..close]);
             return (!empty).then_some(ahead + 1);
         }
     }
