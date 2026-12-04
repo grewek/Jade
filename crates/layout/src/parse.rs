@@ -17,16 +17,23 @@ pub fn parse(text: &str) -> Tree {
         }
         let (kind, count) = blocks::read(&mut lines);
         assert!(count >= 1, "a block takes at least its first line");
-        let mut last = (0..count).rev().filter_map(|k| lines.line(k));
-        let last = last.find(|l| !is_blank(l.text));
-        let last = last.unwrap_or_else(|| unreachable!("a block holds a non-blank line"));
+        // Trailing blank lines belong to no block.
+        let Some(last) = (0..count)
+            .rev()
+            .filter_map(|k| lines.line(k))
+            .find(|l| !is_blank(l.text))
+        else {
+            unreachable!("a block holds a non-blank line");
+        };
         let end = last.at + last.text.len();
         tree.push(Block {
             kind,
             range: first.at..end,
         });
-        pos = (lines.line(count - 1))
-            .map_or_else(|| unreachable!("a block's lines exist"), |l| l.next);
+        let Some(final_line) = lines.line(count - 1) else {
+            unreachable!("a block's lines exist");
+        };
+        pos = final_line.next;
     }
     tree
 }
