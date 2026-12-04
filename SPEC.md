@@ -110,6 +110,7 @@ $$
 | B-MATH-2 | **Closer:** the first unescaped `$$` in the next 256 lines. `$$…$$` on one line is a one-line formula block when it is the whole line, inline display math otherwise (§5). |
 | B-MATH-3 | **An opener without a closer is plain text.** A blank line, a code fence, a container tag line (`<jade-…>` or `</jade-…>`) or the 256-line limit, reached before a closer, makes the opener text, so typing `$$` never turns the rest of a note into a formula. **A blank line inside a long formula therefore breaks it.** |
 | B-MATH-4 | **A formula block wider than the space it has** (the text width, a column, a float or a callout's content) **is shown as its source**, wrapped like text, so nothing is clipped (P-4). It is not shrunk and does not scroll sideways. |
+| B-MATH-5 | **An empty body is not a formula.** `$$` and its closer with nothing but blank space between them (on one line or over several) are plain text. |
 
 ### 3.8 Tables
 
@@ -124,6 +125,7 @@ GFM tables: a header row, a delimiter row (`---`, `:--`, `--:`, `:-:`), body row
 | B-TAB-5 | **A shrunk column wraps at word boundaries.** A word is cut only when it alone is wider than the column. A drawn formula is never split. |
 | B-TAB-6 | **A formula wider than its column is shown as its source**, wrapped like text, so nothing is clipped (P-4). |
 | B-TAB-7 | **The cell being edited is left-aligned**, whatever the column's alignment, so the caret does not shift while typing. |
+| B-TAB-8 | **A table interrupts a paragraph, as in GFM.** A header row followed by a delimiter row starts a table even right below a paragraph line, with or without a leading `\|`. The paragraph ends above the header row. |
 
 ### 3.9 Image blocks
 
