@@ -19,18 +19,15 @@ pub fn parse(text: &str) -> Tree {
         assert!(count >= 1, "a block takes at least its first line");
         // Trailing blank lines belong to no block.
         let mut last = (0..count).rev().filter_map(|k| lines.line(k));
-        let Some(last) = last.find(|l| !is_blank(l.text)) else {
-            unreachable!("a block holds a non-blank line");
-        };
+        let last = last.find(|l| !is_blank(l.text));
+        let last = last.unwrap_or_else(|| unreachable!("a block holds a non-blank line"));
         let end = last.at + last.text.len();
         tree.push(Block {
             kind,
             range: first.at..end,
         });
-        let Some(final_line) = lines.line(count - 1) else {
-            unreachable!("a block's lines exist");
-        };
-        pos = final_line.next;
+        pos = (lines.line(count - 1))
+            .map_or_else(|| unreachable!("a block's lines exist"), |l| l.next);
     }
     tree
 }

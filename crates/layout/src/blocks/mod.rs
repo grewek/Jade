@@ -47,9 +47,9 @@ pub enum Construct {
 /// The block that starts at line 0 (not blank) and the number of lines it
 /// takes, trailing blank lines possibly included.
 pub fn read(lines: &mut Lines<'_>) -> (Kind, usize) {
-    let Some(first) = lines.line(0) else {
-        unreachable!("a block starts at a line");
-    };
+    let first = lines
+        .line(0)
+        .unwrap_or_else(|| unreachable!("a block has a first line"));
     let text = first.text;
     let deferred = |construct, count| (Kind::Deferred(construct), count);
     if indented_code(text) {
